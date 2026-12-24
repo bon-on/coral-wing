@@ -88,9 +88,23 @@ const Paint = (() => {
     for (const y of [offset - 800, offset]) c.drawImage(city, 0, y);
     box(0, 0, 400, 700, "#16073555");
   }
+  // Background panel, or the city, with a tint and weather for each sector.
+  const looks = [
+    { panel: 0, dust: "#bdfff788" },
+    { panel: 0, haze: "#6e2c26", dust: "#ffe0a8aa" },
+    { panel: 1 },
+    { panel: 1, tint: "#4a5aa8", weather: "aurora" },
+    { panel: 2, weather: "embers", cloud: "#a77696" },
+    { panel: 2, tint: "#a39a94", weather: "ash", cloud: "#b9b0aa" },
+    { panel: 0, weather: "storm" },
+    { panel: 0, tint: "#3a4f9e", dust: "#5dffd8cc" },
+    { city: true },
+    { city: true, tint: "#ff6a5a", weather: "embers", cloud: "#c25a5a" },
+  ];
   function scenery(stage, t, title) {
+    const { panel, city, tint, haze, weather, dust, cloud } = looks[stage - 1];
     box(0, 0, 400, 700, "#125473");
-    if (stage === 5) skyline(t);
+    if (city) skyline(t);
     else if (ocean.naturalWidth) {
       const top = (title ? 80 + t * 0.25 : t * 0.94) % 1600;
       for (let i = -2; i <= 0; i++) {
@@ -101,7 +115,7 @@ const Paint = (() => {
         c.scale(1, i % 2 ? -1 : 1);
         c.drawImage(
           ocean,
-          (stage === 4 ? 0 : stage - 1) * 512 + 4,
+          panel * 512 + 4,
           0,
           504,
           1024,
@@ -113,8 +127,34 @@ const Paint = (() => {
         c.restore();
       }
     }
+    if (tint) {
+      c.globalCompositeOperation = "multiply";
+      box(0, 0, 400, 700, tint);
+      c.globalCompositeOperation = "source-over";
+    }
+    if (haze) {
+      c.globalCompositeOperation = "lighter";
+      box(0, 0, 400, 700, haze);
+      c.globalCompositeOperation = "source-over";
+    }
     box(0, 0, 400, 700, title ? "#021b3138" : "#04183959");
-    if (stage === 4) {
+    if (weather === "aurora")
+      for (let j = 0; j < 3; j++) {
+        // Swaying curtains of light, drawn as soft-edged strips.
+        const g = c.createLinearGradient(0, 0, 110, 0),
+          hue = ["#52ffc0", "#7a9bff", "#c07aff"][j];
+        g.addColorStop(0, hue + "00");
+        g.addColorStop(0.35, hue + "66");
+        g.addColorStop(1, hue + "00");
+        c.fillStyle = g;
+        for (let y = 0; y < 700; y += 10) {
+          const x = 20 + j * 125 + 46 * Math.sin(y * 0.008 + t * 0.006 + j * 2);
+          c.translate(x, 0);
+          c.fillRect(0, y, 110, 10);
+          c.translate(-x, 0);
+        }
+      }
+    if (weather === "storm") {
       box(0, 0, 400, 700, "#16153899");
       for (let j = 0; j < 70; j++) {
         const y = ((j * 97 + t * 9) % 740) - 30,
@@ -132,15 +172,15 @@ const Paint = (() => {
       c.globalAlpha = 1;
     }
     for (let j = 0; j < 45; j++) {
-      const y = ((j * 117 + t * (stage === 3 ? -1 : 1.45) + 80000) % 800) - 50;
+      const y = ((j * 117 + t * (weather === "embers" ? -1 : 1.45) + 80000) % 800) - 50;
       const x = (j * 279 + Math.sin(t * 0.009 + j) * 19) % 400;
-      if (stage === 3) glow(x, y, 3 + (j % 5), "#ff9135");
+      if (weather === "embers") glow(x, y, 3 + (j % 5), "#ff9135");
       else
         disc(
           x,
           y,
-          (j % 3) * 0.52 + 0.35,
-          stage === 1 ? "#bdfff788" : "#ffffffae",
+          ((j % 3) * 0.52 + 0.35) * (weather === "ash" ? 2 : 1),
+          weather === "ash" ? "#d8d0c8aa" : dust || "#ffffffae",
         );
     }
     for (let j = 0; j < 6; j++) {
@@ -152,7 +192,7 @@ const Paint = (() => {
           x + Math.sin(k * 32) * 42,
           y + k * 12,
           72,
-          stage === 3 ? "#a77696" : "#cfe8ff",
+          cloud || "#cfe8ff",
         );
       c.globalAlpha = 1;
     }
@@ -346,13 +386,13 @@ const Paint = (() => {
   }
   function pickup(l, t) {
     const { x, y, type } = l;
-    const color = { heart: "#ff538c", power: "#ffd249", bomb: "#37edff" }[type];
+    const color = { heart: "#6dff7a", power: "#ffd249", bomb: "#37edff" }[type];
     glow(x, y, 26 + 3 * Math.sin(t * 0.13), color);
     const i = ["power", "bomb", "heart"].indexOf(type);
     if (badges.naturalWidth)
       c.drawImage(badges, 120 * i, 0, 120, 120, x - 20, y - 20, 40, 40);
     else disc(x, y, 16, "#071638");
-    text(["P", "B", "+"][i], x, y + 7, i === 2 ? 26 : 21, color);
+    text(["P", "B", "HP"][i], x, y + (i === 2 ? 6 : 7), i === 2 ? 17 : 21, color);
   }
   function special(s) {
     const f = s.special;
@@ -455,7 +495,7 @@ const Paint = (() => {
     ) {
       box(0, 188, 400, 69, "#041a32da");
       text(
-        s.t < 105 ? "—  SECTOR  0" + s.stage + "  —" : "⚠  BOSS",
+        s.t < 105 ? "—  SECTOR  " + String(s.stage).padStart(2, "0") + "  —" : "⚠  BOSS",
         200,
         211,
         12,
@@ -530,9 +570,9 @@ const Paint = (() => {
           e.hp <= e.max / 2 ? "#ff416c" : "#ffe065");
       }
       if (e.role === "sniper") ring(e.x, e.y, 21, "#ff60d5");
-      if (e.boss && s.stage >= 4) {
+      if (e.boss && zone.wings) {
         for (const d of [-1, 1])
-          craft(s.stage === 4 ? 6 : 8, e.x + d * 40, e.y - 12, 62, 0, true);
+          craft(zone.wings, e.x + d * 40, e.y - 12, 62, 0, true);
       }
       craft(e.type, e.x, e.y, w, e.bank, true);
       if (e.boss) {
@@ -642,15 +682,10 @@ const Paint = (() => {
       disc(b.x, b.y, 4.7, "#ff254f");
       disc(b.x, b.y, 2.7, "#fffcc2");
     }
-    // Drawn over the bullets so the cue to bomb stays readable.
-    const boss = s.foes.find((e) => e.boss);
-    if (boss && (boss.charge || boss.stream || boss.stun)) {
+    // Drawn over the bullets so it stays readable.
+    if (s.foes.some((e) => e.boss && e.stun)) {
       box(70, 246, 260, 28, "#021329d9");
-      if (boss.stun)
-        text(ko ? "무력화! 피해 +25%" : "STUNNED! +25% DAMAGE", 200, 265, 15, "#7afaff");
-      else
-        text(ko ? "⚠ 집중 포화 · 폭탄으로 저지!" : "⚠ BARRAGE · BOMB TO BREAK!",
-          200, 265, 15, t % 20 < 12 ? "#fff6ac" : "#ff7a6b");
+      text(ko ? "무력화! 피해 +25%" : "STUNNED! +25% DAMAGE", 200, 265, 15, "#7afaff");
     }
     box(0, 0, 400, 60, "#021329ea");
     box(0, 59, 400, 1, "#64f3ff88");
@@ -659,7 +694,7 @@ const Paint = (() => {
       box(15 + i * 15, 38, 12, 7, i < s.life ? "#ff7052" : "#315875");
     for (let i = 0; i < s.spares; i++) craft(s.model, 74 + i * 20, 41, 21);
     text(s.level === Flight.maxLevel ? "MAX" : "LV " + s.level, 148, 43, 14, color);
-    text("0" + s.stage + " / 0" + Flight.zones.length, 289, 26, 16);
+    text(String(s.stage).padStart(2, "0") + " / " + Flight.zones.length, 289, 26, 16);
     text(ko ? zone.ko : zone.name.toUpperCase(), 289, 45, 12, "#84eafa");
     if (s.t < Flight.bossAt(s.stage)) {
       box(

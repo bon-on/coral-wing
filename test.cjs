@@ -91,7 +91,7 @@ function pilot(p, random) {
         for (const e of p.foes) {
           if (e.boss) continue;
           const dive = e.role === "diver",
-            speed = 7 + p.stage;
+            speed = 7 + F.depth(p);
           if (dive && e.age <= 48) continue;
           avoid(
             px - e.x + (dive ? Math.sin(e.bank) * t * speed : 0),
@@ -112,7 +112,7 @@ function play(model, difficulty, { seed = 3, delay = 6, bombs = true, watch } = 
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const p = F.start(model, difficulty);
   let goal = p;
-  for (let i = 0; i < 60000 && !p.outcome; i++) {
+  for (let i = 0; i < 90000 && !p.outcome; i++) {
     if (i % delay === 0) goal = pilot(p, random);
     const boss = p.foes.find((e) => e.boss);
     if (bombs && boss?.stream && !p.shield) F.burst(p);
@@ -124,13 +124,15 @@ function play(model, difficulty, { seed = 3, delay = 6, bombs = true, watch } = 
   }
   return p;
 }
-// Optional win counts. An aircraft index after --balance limits the run to it.
+// Optional win counts. Indexes of an aircraft and a difficulty after
+// --balance limit the run to them.
 const balance = process.argv.indexOf("--balance");
 if (balance > 0) {
-  const only = process.argv[balance + 1];
+  const [only, level] = process.argv.slice(balance + 1);
   for (const [model, craft] of F.craft.entries()) {
     if (only !== undefined && model !== Number(only)) continue;
     for (const [difficulty, { name }] of F.modes.entries()) {
+      if (level !== undefined && difficulty !== Number(level)) continue;
       const wins = [false, true].map((bombs) => {
         let count = 0;
         for (const seed of [3, 71, 905, 4242])
@@ -141,6 +143,7 @@ if (balance > 0) {
       console.log(craft.name, name, "wins of 12 without / with bombs", wins);
     }
   }
+  process.exit();
 }
 // Every aircraft must finish on Easy and get well into the game on Normal.
 for (const difficulty of [1, 0])
@@ -153,10 +156,10 @@ for (const difficulty of [1, 0])
       },
     });
     console.log(F.modes[difficulty].name, craft.name, p.outcome, "sector", p.stage, p.score);
-    assert.ok(p.stage >= 3);
+    assert.ok(p.stage >= 5);
     if (difficulty) continue;
     assert.equal(p.outcome, "win");
-    assert.equal(phases.size, 15);
+    assert.equal(phases.size, 3 * F.zones.length);
   }
 const high = F.start();
 high.t = F.bossAt(1) - 1;
@@ -165,8 +168,8 @@ assert.ok(
   high.fire.length > 0,
   "boss fires even when the pilot flies above it",
 );
-for (let stage = 1; stage <= 5; stage++) {
-  const wave = F.start();
+for (let stage = 1; stage <= F.zones.length; stage++) {
+  const wave = F.start(0, 2);
   wave.stage = stage;
   const seen = new Set(),
     seekers = new Set();
@@ -181,13 +184,13 @@ for (let stage = 1; stage <= 5; stage++) {
     new Set([...seen].map((e) => e.role).filter(Boolean)),
     new Set(["fortress", "sniper", "diver", "captain"]),
   );
-  assert.ok(seen.size > [0, 240, 420, 440, 470, 500][stage]);
-  assert.ok(seekers.size > [0, 1, 10, 10, 11, 20][stage]);
+  assert.ok(seen.size > 200 + 20 * stage);
+  assert.ok(seekers.size >= stage);
   assert.deepEqual(types, new Set(F.zones[stage - 1].types));
   assert.ok(wave.drops <= Math.ceil(F.bossAt(stage) / 540));
   F.step(wave, wave);
   assert.ok(wave.foes.some((e) => e.boss));
-  console.log("Zone", stage, seen.size, "enemies", wave.drops, "drops");
+  console.log("Zone", stage, seen.size, "enemies", seekers.size, "seekers", wave.drops, "drops");
 }
 for (let model = 0; model < F.craft.length; model++) {
   const s = F.start(model);
@@ -354,7 +357,7 @@ for (const [model, craft] of F.craft.entries()) {
 }
 
 // Clearing a sector must not repair damage.
-for (let stage = 1; stage <= 4; stage++) {
+for (let stage = 1; stage < F.zones.length; stage++) {
   const p = F.start(2);
   p.stage = stage;
   p.life = 1;
@@ -372,6 +375,8 @@ for (const [model, craft] of F.craft.entries()) {
     assert.equal(p.spares, 2 - plane);
     p.nextWave = Infinity;
     p.life = 1;
+    p.bombs = 0;
+    p.perks.bomb = plane;
     p.shield = 0;
     p.fire = [p.x, 380].map((x) => ({ x, y: p.y, dx: 0, dy: 0 }));
     p.hazards = [{ kind: "laser", x: 390, y: 0, age: 0, warm: 900, life: 18 }];
@@ -381,7 +386,8 @@ for (const [model, craft] of F.craft.entries()) {
     assert.equal(p.hurt, 260);
     assert.equal(p.outcome, "");
     assert.equal(p.life, craft.life);
-    const bombs = p.bombs;
+    // The replacement brings a full load of bombs, unusable until it arrives.
+    const bombs = craft.bombs + plane;
     F.burst(p);
     assert.equal(p.bombs, bombs);
     p.shots = [];
@@ -432,7 +438,7 @@ for (const [model, craft] of F.craft.entries())
 }
 
 // One captain per sector: it attacks, retreats before the boss, and pays out.
-for (let stage = 1; stage <= 5; stage++) {
+for (let stage = 1; stage <= F.zones.length; stage++) {
   const p = F.start();
   p.stage = stage;
   p.nextWave = Infinity;
@@ -461,7 +467,7 @@ for (let stage = 1; stage <= 5; stage++) {
 }
 
 // Captains also attack a pilot hiding at the top of the screen.
-for (let stage = 1; stage <= 5; stage++) {
+for (let stage = 1; stage <= F.zones.length; stage++) {
   const p = F.start();
   p.stage = stage;
   p.t = F.captainAt(stage) - 1;
@@ -531,8 +537,8 @@ for (let stage = 1; stage <= 5; stage++) {
   assert.deepEqual([volleys(0), volleys(1), volleys(4)], [100, 110, 140]);
   const modes = [0, 1, 2].map((difficulty) => {
     const p = F.start(0, difficulty);
-    p.stage = 5;
-    p.t = F.captainAt(5) - 1;
+    p.stage = 10;
+    p.t = F.captainAt(10) - 1;
     p.nextWave = Infinity;
     let fastest = 0;
     for (let i = 0; i < 400 && !fastest; i++) {
@@ -546,6 +552,31 @@ for (let stage = 1; stage <= 5; stage++) {
   assert.deepEqual(modes.map((m) => m[0]), [3, 2, 2]);
   assert.ok(modes[0][1] < modes[1][1] && modes[1][1] < modes[2][1]);
   assert.ok(modes[0][2] < modes[1][2] && modes[1][2] < modes[2][2]);
+}
+
+// Every sector fires more than the one before it, and every mode more than the
+// easier one.
+{
+  const volume = [0, 1, 2].map((difficulty) =>
+    F.zones.map((_, i) => {
+      const stage = i + 1;
+      const p = F.start(0, difficulty);
+      p.stage = stage;
+      const seen = new Set();
+      for (let i = 0; i < F.bossAt(stage) - 1; i++) {
+        p.shield = 100;
+        F.step(p, { x: 30, y: 540 });
+        p.fire.forEach((b) => seen.add(b));
+      }
+      return Math.round((seen.size * 3600) / F.bossAt(stage));
+    }),
+  );
+  console.log("Enemy shots per minute", volume);
+  for (const [difficulty, sectors] of volume.entries())
+    for (const [i, count] of sectors.entries()) {
+      if (i) assert.ok(count > sectors[i - 1]);
+      if (difficulty) assert.ok(count > volume[difficulty - 1][i]);
+    }
 }
 
 // A fast drag cannot jump over a threat: both ends of the step are clear of it.
@@ -564,7 +595,7 @@ for (const threat of ["dart", "laser", "foe"]) {
 }
 
 // Captains use every attack, including rows that span the screen.
-for (let stage = 1; stage <= 5; stage++) {
+for (let stage = 1; stage <= F.zones.length; stage++) {
   const p = F.start();
   p.stage = stage;
   p.t = F.captainAt(stage) - 1;
@@ -582,7 +613,7 @@ for (let stage = 1; stage <= 5; stage++) {
     row = Math.max(row, p.fire.filter((b) => b.dx === 0 && b.shape === "orb").length);
   }
   assert.ok(streamed);
-  if (stage !== 2) assert.ok(row >= 8);
+  if (stage !== 3) assert.ok(row >= 8);
   const [captain] = p.foes;
   captain.stream = 50;
   F.burst(p);
@@ -606,7 +637,7 @@ for (const stun of [0, 100]) {
 }
 
 // Unbroken barrages play out; a bomb cuts one short and stuns the flagship.
-for (let stage = 1; stage <= 5; stage++) {
+for (let stage = 1; stage <= F.zones.length; stage++) {
   for (const bomb of [false, true]) {
     const p = F.start();
     p.stage = stage;

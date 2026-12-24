@@ -90,15 +90,6 @@ button:focus-visible {
 #burst:disabled {
   opacity: 0.46;
 }
-#burst.alert:not(:disabled) {
-  animation: alert 0.4s infinite alternate;
-}
-@keyframes alert {
-  to {
-    background: #ff416c;
-    border-color: #fff6ac;
-  }
-}
 #brand {
   margin-top: 13%;
   transform: rotate(-6deg) skewX(-9deg);
@@ -275,7 +266,7 @@ section {
 #menu[data-mode="title"] #select {
   top: 55%;
 }
-#menu:is([data-mode="clear"], [data-mode="records"]) #result {
+#menu:is([data-mode="clear"], [data-mode="records"], [data-mode="story"]) #result {
   margin-top: 20%;
   padding: 4cqw 0;
 }
@@ -286,7 +277,7 @@ section {
 #menu:is([data-mode="lost"], [data-mode="win"]) #hangar {
   top: 65%;
 }
-#menu:is([data-mode="clear"], [data-mode="records"], [data-mode="lost"], [data-mode="win"]) {
+#menu:is([data-mode="clear"], [data-mode="records"], [data-mode="story"], [data-mode="lost"], [data-mode="win"]) {
   background: #021932ed;
 }
 #detail {
@@ -336,4 +327,32 @@ section {
 #sound:has(~ #menu:not([hidden])) {
   top: 1.6%;
   bottom: auto;
+}
+#story {
+  width: 88%;
+  color: #c9f4ff;
+  font-size: 4.2cqw;
+}
+#menu[data-mode="story"] #story {
+  margin-top: 9cqw;
+  font-size: 4.6cqw;
+  line-height: 1.8;
+}
+#menu[data-mode="win"] #hangar {
+  top: 69%;
+}
+#menu[data-mode="win"] #story {
+  margin-top: 2.4cqw;
+  font-size: 3.6cqw;
+}
+#resume {
+  position: relative;
+  width: 68%;
+  padding: 2cqw 0;
+  font-size: 4.2cqw;
+  color: #78f4ed;
+  border: 1px solid #78f4ed;
+}
+#menu[data-mode="title"]:has(#resume:not([hidden])) #select {
+  top: 51.5%;
 }

@@ -8,5 +8,5 @@
 <path d="M8 16Q20 -2 32 16Q20 10 8 16" fill="white" opacity=".25"/>
 </g>
 </defs>
-<use href="#badge" color="#ffcd36"/><use href="#badge" x="40" color="#35faff"/><use href="#badge" x="80" color="#ff4884"/>
+<use href="#badge" color="#ffcd36"/><use href="#badge" x="40" color="#35faff"/><use href="#badge" x="80" color="#4dff62"/>
 </svg>

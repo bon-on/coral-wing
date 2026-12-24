@@ -34,10 +34,13 @@ let model = 0,
   portal = false,
   drag = null,
   clock = 0;
-// Saves on every pause and sector, replacing the same flight's earlier entry.
+// Saves on every pause and sector, replacing the same flight's earlier entry
+// unless that scored higher before the flight was continued from a save.
 function record() {
   if (!state.id || !state.score) return;
-  const list = records[state.difficulty].filter((r) => r.id !== state.id);
+  const list = records[state.difficulty].filter((r) => r.id !== state.id),
+    earlier = records[state.difficulty].find((r) => r.id === state.id);
+  if (earlier?.score > state.score) return;
   list.push({
     id: state.id,
     score: state.score,
@@ -49,6 +52,26 @@ function record() {
   list.sort((a, b) => b.score - a.score);
   records[state.difficulty] = list.slice(0, boardSize);
   storage.set("records.v1", records);
+}
+// A cleared sector is saved with its pending upgrade, so a closed page can
+// continue from there. The save lasts until that flight is lost or won.
+function savedRun() {
+  const run = storage.get("run.v1");
+  return run?.offer && run.report && run.perks && Array.isArray(run.grades) &&
+    Number.isFinite(run.score) && Flight.craft[run.model] &&
+    Flight.modes[run.difficulty] && Flight.zones[run.stage]
+    ? run
+    : null;
+}
+function resume() {
+  const run = savedRun();
+  if (portal || mode !== "title" || !run) return;
+  ({ model, difficulty } = run);
+  select(0);
+  state = run;
+  state.sound = Sound.effect;
+  Sound.restart();
+  screen("clear");
 }
 function showBoard(level) {
   $("board").replaceChildren(
@@ -79,8 +102,9 @@ function resetInput() {
   target.y = state.y;
   target.drag = false;
 }
-// Bomb presses in the last moment must not skip the result screen.
-let endedAt = -Infinity;
+// Stray taps must not skip the result screen or the briefing.
+let openedAt = -Infinity,
+  briefed = !!storage.get("story.v1");
 function screen(next) {
   mode = next;
   Sound.sync();
@@ -89,8 +113,9 @@ function screen(next) {
     title = mode === "title",
     board = mode === "records",
     clear = mode === "clear",
+    story = mode === "story",
     ended = mode === "lost" || mode === "win";
-  if (ended) endedAt = performance.now();
+  if (ended || story) openedAt = performance.now();
   $("menu").dataset.mode = mode;
   $("menu").hidden = playing;
   $("brand").hidden = $("select").hidden = $("records").hidden = !title;
@@ -99,13 +124,23 @@ function screen(next) {
   $("result").hidden = title || playing;
   $("detail").hidden = !clear && !ended;
   $("perks").hidden = !clear;
+  $("story").hidden = !story && !clear && mode !== "win";
   $("board").hidden = !board && !ended;
   $("bottom").hidden = clear;
   $("best").hidden = !title && mode !== "pause";
   $("guide").hidden = board || ended;
   $("pause").hidden = $("burst").hidden = !playing;
   if (playing) return;
-  if (!title && !board) record();
+  if (!title && !board && !story) record();
+  if (clear) storage.set("run.v1", state);
+  if (ended && savedRun()?.id === state.id) storage.set("run.v1", null);
+  const run = title && savedRun();
+  $("resume").hidden = !run;
+  if (run) {
+    $("best").hidden = true;
+    $("resume").textContent =
+      label("CONTINUE · STAGE ", "이어하기 · 스테이지 ") + (run.stage + 1);
+  }
   const level = title || board ? difficulty : state.difficulty,
     levelName = Flight.modes[level][ko ? "ko" : "name"];
   for (const [i, button] of [...$("modes").children].entries())
@@ -121,11 +156,19 @@ function screen(next) {
       ? label("STAGE " + report.stage + " CLEAR", "스테이지 " + report.stage + " 클리어") +
         "\n" + label("GRADE ", "등급 ") + report.grade
       : ({
+          story: label("MISSION BRIEFING", "작전 브리핑"),
           pause: label("PAUSED", "일시 정지"),
           lost: label("FLIGHT OVER", "작전 실패"),
           win: label("MISSION CLEAR", "작전 성공"),
         }[mode] || "") +
-        "\n" + String(state.score).padStart(7, "0");
+        (story ? "" : "\n" + String(state.score).padStart(7, "0"));
+  if (clear) {
+    const next = Flight.zones[report.stage];
+    $("story").textContent =
+      label("Next: ", "다음: ") + label(next.name, next.ko) + "\n\n" +
+      label(...Story.sectors[report.stage - 1]);
+  } else if (!$("story").hidden)
+    $("story").textContent = label(...(story ? Story.opening : Story.ending));
   if (clear)
     $("detail").textContent =
       label("Kills ", "격추율 ") + Math.round(report.rate * 100) + "% · " +
@@ -139,12 +182,12 @@ function screen(next) {
     ? label("BACK", "돌아가기")
     : mode === "pause"
       ? label("RESUME", "계속하기")
-      : title
+      : title || story
         ? label("TAKE OFF  ▶", "출격하기  ▶")
         : label("FLY AGAIN  ↻", "다시 출격  ↻");
   $("guide").textContent = label(
-    "Drag or use arrows to fly · Auto-fire\n⚡ or Space clears bullets and breaks boss barrages",
-    "드래그 또는 방향키로 이동 · 자동 사격\n⚡ 또는 스페이스로 적탄 제거 · 보스 집중 포화 저지",
+    "Drag or use arrows to fly · Auto-fire\n⚡ or Space drops a bomb and clears bullets",
+    "드래그 또는 방향키로 이동 · 자동 사격\n⚡ 또는 스페이스로 폭탄 발사 · 적탄 제거",
   );
   if (clear) offerPerks();
 }
@@ -178,8 +221,11 @@ function pick(id) {
 }
 function play() {
   if (portal || mode === "play" || mode === "clear") return;
-  if (["lost", "win"].includes(mode) && performance.now() - endedAt < 600) return;
+  if (["lost", "win", "story"].includes(mode) && performance.now() - openedAt < 600) return;
   if (mode === "records") return screen("title");
+  // The opening plays once per device, before the first flight.
+  if (mode === "title" && !briefed) return screen("story");
+  if (mode === "story") storage.set("story.v1", (briefed = true));
   if (mode !== "pause") {
     state = Flight.start(model, difficulty);
     state.id = Date.now();
@@ -230,6 +276,7 @@ for (const [i, m] of Flight.modes.entries()) {
 }
 $("records").setAttribute("aria-label", label("Records", "기록"));
 $("records").onclick = () => screen("records");
+$("resume").onclick = resume;
 $("prev").onclick = () => select(-1);
 $("next").onclick = () => select(1);
 $("hangar").onclick = () => {
@@ -309,7 +356,7 @@ window.addEventListener("keydown", (e) => {
   if (
     (e.code === "Enter" || e.code === "Space") &&
     mode !== "play" &&
-    focused.matches("#hangar, #records, #modes button")
+    focused.matches("#hangar, #records, #resume, #modes button")
   ) {
     focused.click();
     return;
@@ -319,7 +366,8 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.code === "Escape" || e.code === "KeyP") {
-    if (mode === "pause" || mode === "records") play();
+    if (mode === "story") screen("title");
+    else if (mode === "pause" || mode === "records") play();
     else pause();
   } else if (mode !== "play") {
     if (e.code === "Enter" || e.code === "Space") play();
@@ -364,10 +412,6 @@ function frame(now) {
       }
       const status = "⚡\n× " + state.bombs;
       if ($("burst").textContent !== status) $("burst").textContent = status;
-      $("burst").classList.toggle(
-        "alert",
-        state.foes.some((e) => e.boss && (e.charge || e.stream)),
-      );
       $("burst").disabled = !!state.transfer || !!state.respawn || !state.bombs || !!state.wave;
     } else if (mode === "title") clock += elapsed * 0.06;
     Paint.draw(state, clock, mode === "title", ko);
