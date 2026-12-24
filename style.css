@@ -1,0 +1,245 @@
+* {
+  box-sizing: border-box;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  height: 100dvh;
+  color: #fff9e7;
+  background:
+    radial-gradient(ellipse, #194a62aa, transparent 73%),
+    repeating-linear-gradient(30deg, #102c40 0 2px, transparent 2px 18px),
+    #091f32;
+  font:
+    900 16px Arial,
+    sans-serif;
+}
+main {
+  position: relative;
+  width: min(100vw, 57.14285vh);
+  width: min(100vw, 57.14285dvh);
+  aspect-ratio: 4/7;
+  container-type: inline-size;
+  box-shadow:
+    0 0 0 2px #50829955,
+    0 0 80px #0009;
+  overflow: hidden;
+}
+canvas,
+section {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+canvas {
+  image-rendering: pixelated;
+}
+section {
+  text-align: center;
+  background: linear-gradient(#03254045, transparent 32% 61%, #022343e6);
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border: none;
+  background: #092e4cde;
+  border-radius: 2cqw;
+  position: absolute;
+}
+button:active {
+  transform: translateY(3px);
+}
+button:focus-visible {
+  outline: 3px solid white;
+}
+#sound {
+  bottom: 3%;
+  left: 3%;
+  width: 11cqw;
+  height: 11cqw;
+  font-size: 5cqw;
+  z-index: 2;
+}
+#pause {
+  right: 3%;
+  top: 1.6%;
+  width: 10cqw;
+  height: 10cqw;
+  font-size: 5cqw;
+}
+#burst {
+  bottom: 2%;
+  right: 3%;
+  border: 2px solid #55f3fa;
+  border-radius: 50%;
+  width: 16cqw;
+  height: 16cqw;
+  white-space: pre-line;
+  font-size: 4.4cqw;
+  line-height: 1.15;
+}
+#burst:disabled {
+  opacity: 0.46;
+}
+#brand {
+  margin-top: 13%;
+  transform: rotate(-6deg) skewX(-9deg);
+}
+small {
+  font-size: 3.4cqw;
+  letter-spacing: 0.65cqw;
+  text-shadow: 0 2px #063351;
+}
+h1 {
+  margin: 2% 0 0;
+  font:
+    1000 24cqw/0.81 "Arial Black",
+    Arial,
+    sans-serif;
+  letter-spacing: -1.5cqw;
+  -webkit-text-stroke: 0.65cqw currentColor;
+  text-shadow:
+    0 1cqw #88deea,
+    0 2.3cqw #082f52,
+    0 3.4cqw #082f52,
+    0 4cqw #061c3980;
+}
+em {
+  color: #ffd648;
+  font-style: normal;
+  text-shadow:
+    0 1cqw #f7752a,
+    0 2.3cqw #082f52,
+    0 3.4cqw #082f52,
+    0 4cqw #061c3980;
+}
+#bottom {
+  position: absolute;
+  bottom: 4%;
+  width: 100%;
+  text-shadow: 0 2px #062543;
+}
+#best {
+  font-size: 3.8cqw;
+  letter-spacing: 0.5cqw;
+}
+#play {
+  position: relative;
+  margin: 3.8cqw auto 2cqw;
+  background: #ffcc3f;
+  color: #102e48;
+  box-shadow:
+    inset 0 1cqw #fff79d,
+    0 1.5cqw #dc6123,
+    0 2.5cqw #092c47;
+  font-size: 6cqw;
+  letter-spacing: 0.2cqw;
+  padding: 3.6cqw 0;
+  width: 68%;
+  transform: skew(-6deg);
+}
+#play:hover {
+  background: #ffe16b;
+}
+p {
+  font-size: 3.65cqw;
+  line-height: 1.55;
+  margin: 4cqw auto 0;
+  white-space: pre-line;
+}
+#result {
+  margin: 48% auto 0;
+  background: #062844ee;
+  border-block: 1cqw solid #78f4ed;
+  padding: 6cqw 0;
+  font-size: 8cqw;
+  white-space: pre-line;
+  line-height: 1.5;
+  color: #ffd447;
+}
+[hidden] {
+  display: none !important;
+}
+canvas {
+  image-rendering: auto;
+}
+#brand {
+  margin-top: 8%;
+  transform: rotate(-4deg) skewX(-8deg);
+}
+h1 {
+  font-size: 19cqw;
+  line-height: 0.85;
+}
+section {
+  background: linear-gradient(
+    #02182ec9,
+    transparent 37% 49%,
+    #021932df 70%,
+    #031528
+  );
+}
+#select {
+  position: absolute;
+  top: 60%;
+  left: 5%;
+  width: 90%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-shadow: 0 2px 6px #041027;
+}
+#select button {
+  position: relative;
+  border: 1px solid #99ddeb88;
+  border-radius: 50%;
+  height: 12cqw;
+  width: 12cqw;
+  font: 400 9cqw/0.8 Arial;
+  padding-bottom: 1cqw;
+}
+#plane {
+  display: block;
+  font: 1000 italic 6cqw/1.3 Arial;
+  letter-spacing: 0.3cqw;
+  color: var(--tone);
+}
+#role {
+  font-size: 3.35cqw;
+}
+#hangar {
+  top: 59%;
+  left: 25%;
+  width: 50%;
+  padding: 3cqw;
+  font-size: 4cqw;
+  border: 1px solid #fff7;
+}
+#bottom {
+  bottom: 3%;
+}
+#result {
+  margin-top: 39%;
+}
+#ability {
+  margin-top: 1cqw;
+  color: var(--tone);
+  font-size: 3.6cqw;
+}
+#role {
+  white-space: nowrap;
+  font-size: 3.25cqw;
+}
+#sound:has(~ #menu:not([hidden])) {
+  top: 1.6%;
+  bottom: auto;
+}

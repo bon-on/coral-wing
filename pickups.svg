@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120" viewBox="0 0 120 40">
+<defs>
+<linearGradient id="chrome" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".47" stop-color="#bcecff"/><stop offset=".5" stop-color="#426689"/><stop offset="1" stop-color="#e7faff"/></linearGradient>
+<g id="badge" stroke-linejoin="round">
+<path d="M20 1 35 9 38 24 28 37H12L2 24 5 9Z" fill="url(#chrome)" stroke="#081732"/>
+<circle cx="20" cy="20" r="15" fill="#081632" stroke="currentColor"/>
+<circle cx="20" cy="20" r="13" fill="currentColor" opacity=".22"/>
+<path d="M8 16Q20 -2 32 16Q20 10 8 16" fill="white" opacity=".25"/>
+</g>
+</defs>
+<use href="#badge" color="#ffcd36"/><use href="#badge" x="40" color="#35faff"/><use href="#badge" x="80" color="#ff4884"/>
+</svg>

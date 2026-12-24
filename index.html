@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <title>Coral Wing • Pacific Patrol</title>
+    <!-- portal -->
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <canvas width="400" height="700" aria-label="Coral Wing"></canvas>
+      <button id="sound" type="button"></button>
+      <button id="pause" aria-label="Pause">Ⅱ</button>
+      <button id="burst" aria-label="Shockwave"></button>
+      <section id="menu">
+        <div id="brand">
+          <small>★　 PACIFIC PATROL 　★</small>
+          <h1>CORAL<br /><em>WING</em></h1>
+        </div>
+        <div id="select">
+          <button id="prev" aria-label="Previous">‹</button>
+          <div>
+            <strong id="plane"></strong><span id="role"></span>
+            <div id="ability"></div>
+          </div>
+          <button id="next" aria-label="Next">›</button>
+        </div>
+        <button id="hangar"></button>
+        <div id="result"></div>
+        <div id="bottom">
+          <div id="best"></div>
+          <button id="play"></button>
+          <p id="guide"></p>
+        </div>
+      </section>
+    </main>
+    <script src="flight.js"></script>
+    <script src="paint.js"></script>
+    <script src="clips.js"></script>
+    <script src="sound.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>
