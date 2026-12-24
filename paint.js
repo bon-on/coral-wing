@@ -9,9 +9,9 @@ const Paint = (() => {
   const ocean = new Image(),
     atlas = new Image();
   ocean.src = "ocean.jpg";
-  atlas.src = "squad.png";
+  atlas.src = "squad.webp";
   const aces = new Image();
-  aces.src = "aces.png";
+  aces.src = "aces.webp";
   const badges = new Image();
   badges.src = "pickups.svg";
   const tau = Math.PI * 2;
@@ -157,7 +157,7 @@ const Paint = (() => {
       c.globalAlpha = 1;
     }
   }
-  function craft(id, x, y, w, roll = 0, bad = false) {
+  function craft(id, x, y, w, roll = 0, bad = false, placeholder = true) {
     c.save();
     c.translate(x, y);
     c.rotate(roll + (bad ? Math.PI : 0));
@@ -178,7 +178,7 @@ const Paint = (() => {
       const u = (id % 3) * 418 + 2,
         v = Math.floor(id / 3) * 418 + 2;
       c.drawImage(atlas, u, v, 414, 414, -w / 2, -w / 2, w, w);
-    } else disc(0, 0, w * 0.29, bad ? "#e14835" : "#ffd434");
+    } else if (placeholder) disc(0, 0, w * 0.29, bad ? "#e14835" : "#ffd434");
     c.restore();
   }
   function pilot(s, t, title, ko) {
@@ -218,7 +218,7 @@ const Paint = (() => {
       }
     }
     c.scale(1 - Math.abs(s.bank) * 0.22, 1);
-    craft(s.model, 0, 0, 54);
+    craft(s.model, 0, 0, 54, 0, false, !title);
     if (s.model === 0) {
       c.fillStyle = "#fff9";
       c.beginPath();
@@ -257,12 +257,22 @@ const Paint = (() => {
         disc(m.x, m.y - 10, 2, "white");
       }
     }
-    if (s.shield) ring(x, y, 32 + Math.cos(t * 0.2) * 1.5, "#86faffcc", 1.7);
+    if (s.barrier) {
+      ring(x, y, 36, "#ffd75acc", 2.4);
+      if (s.barrier > 1) ring(x, y, 40, "#ffd75a88", 1.4);
+    }
+    if (s.grazed) text("GRAZE " + s.stats.graze, Math.min(350, Math.max(50, x)), y + 48, 11, "#9ffcff");
+    if (s.shield && !s.hurt) ring(x, y, 32 + Math.cos(t * 0.2) * 1.5, "#86faffcc", 1.7);
     if (s.upgrade) {
       ring(x, y, 65 - s.upgrade, color, 1);
       const gear = Flight.craft[s.model].gear;
       text(
-        "LV." + s.level + (s.level >= 4 ? " " + gear[ko ? 1 : 0] : ""),
+        s.level === Flight.maxLevel
+          ? "LV.MAX"
+          : "LV." + s.level +
+              (s.level === 6
+                ? ko ? " 날개 기관포" : " Wing guns"
+                : s.level >= 4 ? " " + gear[ko ? 1 : 0] + (s.level === 7 ? " +" : "") : ""),
         Math.min(328, Math.max(72, x)),
         y - 42,
         14,
@@ -462,6 +472,12 @@ const Paint = (() => {
         "#ffdc52",
       );
     }
+    const guard = Flight.captainAt(s.stage);
+    if (s.t > guard - 110 && s.t < guard) {
+      box(0, 188, 400, 69, "#041a32da");
+      text(ko ? "⚠  중간 보스" : "⚠  CAPTAIN", 200, 211, 12, "#7afaff");
+      text(zone.captain.title, 200, 241, 24, "#ff9b5c");
+    }
     for (const b of s.beams || []) {
       box(b.x - 6, 0, 12, b.y, "#c662ff66");
       box(b.x - 3, 0, 6, b.y, color);
@@ -473,6 +489,7 @@ const Paint = (() => {
         disc(b.x, b.y, b.kind === "rocket" ? 6 : 3, "white");
         continue;
       }
+      if (b.hot) box(b.x - 3.5, b.y - 3, 7, 21, "#ff5fa2");
       box(b.x - 2, b.y, 4, 15, color);
       box(b.x - 1, b.y, 2, 11, "#fff");
       glow(b.x, b.y + 5, 6, color);
@@ -480,7 +497,7 @@ const Paint = (() => {
     for (const e of s.foes) {
       const w = e.boss
         ? 136
-        : e.role === "fortress"
+        : e.role === "fortress" || e.role === "captain"
           ? 94
           : e.role === "diver"
             ? 33
@@ -508,6 +525,12 @@ const Paint = (() => {
           craft(4, e.x + sign * 28, e.y - 6, 49, 0, true);
         box(e.x - 30, e.y - 40, 60, 5, "#142331");
         box(e.x - 29, e.y - 39, (58 * e.hp) / e.max, 3, "#ffbe43");
+      }
+      if (e.role === "captain") {
+        for (const sign of [-1, 1]) glow(e.x + sign * 24, e.y - 16, 20, "#ff7a2f");
+        box(e.x - 40, e.y - 56, 80, 6, "#142331");
+        box(e.x - 39, e.y - 55, (78 * e.hp) / e.max, 4,
+          e.hp <= e.max / 2 ? "#ff416c" : "#ffe065");
       }
       if (e.role === "sniper") ring(e.x, e.y, 21, "#ff60d5");
       if (e.boss && s.stage >= 4) {
@@ -554,7 +577,12 @@ const Paint = (() => {
         200, 345, 16, "#92ffff");
     }
     if (s.wave && !s.special) ring(s.x, s.y, (36 - s.wave) * 20, "#bafffe", 5);
-    if (!s.respawn || s.respawn < 30) pilot(s, t, false, ko);
+    if (!s.respawn || s.respawn < 30) {
+      // Blink during recovery, faintly enough to keep the aircraft trackable.
+      c.globalAlpha = s.hurt % 16 > 7 ? 0.2 : 1;
+      pilot(s, t, false, ko);
+      c.globalAlpha = 1;
+    }
     if (s.respawn)
       text(
         (ko ? "격추! 남은 기체 " : "SHOT DOWN!  SPARES ") + s.spares,
@@ -612,14 +640,13 @@ const Paint = (() => {
       disc(b.x, b.y, 4.7, "#ff254f");
       disc(b.x, b.y, 2.7, "#fffcc2");
     }
-    if (s.flash) box(0, 0, 400, 700, "#ff423444");
     box(0, 0, 400, 60, "#021329ea");
     box(0, 59, 400, 1, "#64f3ff88");
     text(String(s.score).padStart(7, "0"), 14, 28, 22, "#f2fcff", "left");
     for (let i = 0; i < Flight.craft[s.model].life; i++)
       box(15 + i * 15, 38, 12, 7, i < s.life ? "#ff7052" : "#315875");
-    for (let i = 0; i < s.spares; i++) craft(s.model, 80 + i * 21, 41, 22);
-    text("LV " + s.level, 148, 43, 14, color);
+    for (let i = 0; i < s.spares; i++) craft(s.model, 74 + i * 20, 41, 21);
+    text(s.level === Flight.maxLevel ? "MAX" : "LV " + s.level, 148, 43, 14, color);
     text("0" + s.stage + " / 0" + Flight.zones.length, 289, 26, 16);
     text(ko ? zone.ko : zone.name.toUpperCase(), 289, 45, 12, "#84eafa");
     if (s.t < Flight.bossAt(s.stage)) {
@@ -630,6 +657,7 @@ const Paint = (() => {
         3,
         ["#64fff3", "#ffc543", "#ff5564"][Flight.phase(s)],
       );
+      box((400 * guard) / Flight.bossAt(s.stage) - 1, 56, 3, 6, "#ff9b5c");
       for (let i = 0; i < 3; i++)
         box(
           184 + i * 12,

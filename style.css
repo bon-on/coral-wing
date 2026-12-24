@@ -239,6 +239,101 @@ section {
   white-space: nowrap;
   font-size: 3.25cqw;
 }
+#records {
+  top: 1.6%;
+  right: 3%;
+  width: 11cqw;
+  height: 11cqw;
+  font-size: 5cqw;
+}
+#modes {
+  display: flex;
+  justify-content: center;
+  gap: 2cqw;
+  margin-bottom: 2.4cqw;
+}
+#modes button {
+  position: relative;
+  width: 22cqw;
+  padding: 1.7cqw 0;
+  font-size: 3.7cqw;
+  border: 1px solid #99ddeb66;
+}
+#modes button[aria-pressed="true"] {
+  background: #78f4ed;
+  color: #062844;
+}
+#menu[data-mode="title"] #select {
+  top: 55%;
+}
+#menu:is([data-mode="clear"], [data-mode="records"]) #result {
+  margin-top: 20%;
+  padding: 4cqw 0;
+}
+#menu:is([data-mode="lost"], [data-mode="win"]) #result {
+  margin-top: 13%;
+  padding: 3cqw 0;
+}
+#menu:is([data-mode="lost"], [data-mode="win"]) #hangar {
+  top: 65%;
+}
+#menu:is([data-mode="clear"], [data-mode="records"], [data-mode="lost"], [data-mode="win"]) {
+  background: #021932ed;
+}
+#detail {
+  font-size: 3.8cqw;
+  margin-top: 3cqw;
+}
+#perks {
+  display: flex;
+  justify-content: center;
+  gap: 2.4cqw;
+  margin-top: 5cqw;
+}
+#perks button {
+  position: relative;
+  width: 29cqw;
+  padding: 5cqw 1cqw;
+  white-space: pre-line;
+  line-height: 1.5;
+  font-size: 3.6cqw;
+  border: 0.6cqw solid #ffcc3f;
+}
+#perks button::first-line {
+  font-size: 7cqw;
+}
+#perks button:disabled {
+  opacity: 0.45;
+}
+#board {
+  list-style: none;
+  width: 88%;
+  margin: 3.5cqw auto 0;
+  padding: 0;
+  font-size: 3.7cqw;
+}
+#board li {
+  display: flex;
+  justify-content: space-between;
+  gap: 2cqw;
+  padding: 1.7cqw 2cqw;
+  border-bottom: 1px solid #78f4ed33;
+  font-variant-numeric: tabular-nums;
+}
+#board li.current {
+  background: #ffcc3f;
+  color: #102e48;
+}
+#burst::before {
+  content: "";
+  position: absolute;
+  inset: -1.8cqw;
+  border-radius: 50%;
+  background: conic-gradient(#ffd648 var(--charge, 0%), #ffffff22 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.2cqw), #000 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.2cqw), #000 0);
+  pointer-events: none;
+}
 #sound:has(~ #menu:not([hidden])) {
   top: 1.6%;
   bottom: auto;

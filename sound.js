@@ -1,5 +1,9 @@
 const Sound = (() => {
-  const music = new Audio("patrol.mp3");
+  // Leave the bandwidth to the artwork until the page has loaded.
+  const music = new Audio();
+  music.preload = "none";
+  music.src = "patrol.mp3";
+  window.addEventListener("load", () => (music.preload = "auto"));
   music.loop = true;
   music.volume = 0.36;
   const buffers = {}, active = new Set();

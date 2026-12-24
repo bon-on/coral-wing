@@ -1,10 +1,21 @@
 const assert = require("node:assert/strict");
-const loadFlight = Function(
+const evaluate = Function(
   require("node:fs").readFileSync(__dirname + "/flight.js", "utf8") +
     ";return Flight",
 );
+// Simulated pilots rotate through the upgrades offered between sectors.
+function loadFlight() {
+  const flight = evaluate();
+  return {
+    ...flight,
+    step(s, target) {
+      if (s.offer) flight.choose(s, s.offer[s.stage % 3]);
+      flight.step(s, target);
+    },
+  };
+}
 const F = loadFlight();
-for (const [model, hp] of [2, 1, 3, 1, 2].entries()) {
+for (const [model, hp] of [2, 2, 3, 2, 2].entries()) {
   const pilot = F.start(model);
   assert.equal(pilot.life, hp);
   assert.equal(pilot.spares, 2);
@@ -35,7 +46,8 @@ assert.equal(b.x, 18);
 assert.equal(b.y, 594);
 // Score short horizontal paths by clearance from predicted threats.
 function steer(p, boss, altitude = 565) {
-  const goal = p.loot[0]?.x ?? boss?.x ?? 200;
+  const goal = p.loot[0]?.x ?? boss?.x ??
+    p.foes.find((e) => e.role === "captain")?.x ?? 200;
   let best = -Infinity,
     x = goal;
   for (const dest of [
@@ -120,40 +132,36 @@ if (balance > 0) {
     console.log(craft.name, "boss bombs / defensive bombs (12 each)", clears);
   }
 }
-// Exercise live HP and retain the original five-stage endurance benchmark.
-for (const benchmark of [false, true]) {
-  const sim = benchmark ? loadFlight() : F;
-  for (let model = 0; model < sim.craft.length; model++) {
-    if (benchmark) sim.craft[model].life = [5, 4, 7, 4, 6][model];
-    const p = sim.start(model);
-    if (benchmark) p.spares = 0;
+// Every aircraft must finish the game on Easy and get well into it on Normal.
+for (const difficulty of [1, 0]) {
+  for (let model = 0; model < F.craft.length; model++) {
+    const p = F.start(model, difficulty);
     let bosses = 0;
     const stages = new Set();
     for (let i = 0; i < 56000 && !p.outcome; i++) {
       const boss = p.foes.find((e) => e.boss);
-      if (boss) stages.add(p.stage + "-" + sim.bossPhase(boss));
+      if (boss) stages.add(p.stage + "-" + F.bossPhase(boss));
       if (boss?.age === 1) bosses++;
       if (
         boss &&
         !p.shield &&
         boss.age > 110 &&
-        (sim.bossPhase(boss) > 1 || p.life <= 2)
+        (F.bossPhase(boss) > 1 || p.life <= 2)
       )
-        sim.burst(p);
-      sim.step(p, steer(p, boss));
+        F.burst(p);
+      F.step(p, steer(p, boss));
       assert.ok(p.fire.length < 500 && p.foes.length < 50);
     }
-    if (!benchmark) {
-      assert.ok(p.stage >= [5, 5, 5, 2, 5][model]);
-      if (model !== 2 && model !== 4) {
-        assert.ok(p.outcome);
-        continue;
-      }
+    assert.ok(p.outcome);
+    if (difficulty === 1) {
+      assert.ok(p.stage >= 3);
+      console.log("Normal", F.craft[model].name, p.outcome, "sector", p.stage, p.score);
+      continue;
     }
     assert.equal(p.outcome, "win");
     assert.equal(bosses, 5);
     assert.equal(stages.size, 15);
-    console.log(benchmark ? "Endurance benchmark" : "Live clear", model, p.score);
+    console.log("Easy clear", F.craft[model].name, p.score);
   }
 }
 const high = F.start();
@@ -177,7 +185,7 @@ for (let stage = 1; stage <= 5; stage++) {
   const types = new Set([...seen].filter((e) => !e.role).map((e) => e.type));
   assert.deepEqual(
     new Set([...seen].map((e) => e.role).filter(Boolean)),
-    new Set(["fortress", "sniper", "diver"]),
+    new Set(["fortress", "sniper", "diver", "captain"]),
   );
   assert.ok(seen.size > [0, 240, 420, 440, 470, 500][stage]);
   assert.ok(seekers.size > [0, 1, 10, 10, 11, 20][stage]);
@@ -189,14 +197,14 @@ for (let stage = 1; stage <= 5; stage++) {
 }
 for (let model = 0; model < F.craft.length; model++) {
   const s = F.start(model);
-  for (let i = 1; i <= 5; i++) {
-    assert.equal(F.mounts(s).length, Math.max(0, i - 3));
+  for (let i = 1; i <= 8; i++) {
+    assert.equal(F.mounts(s).length, Math.min(2, Math.max(0, i - 3)));
     s.t = 0;
     s.shots = [];
     s.loot = [{ type: "power", x: s.x, y: s.y }];
     F.step(s, s);
-    assert.equal(s.shots.filter((b) => !b.kind).length, [0, 2, 3, 5, 5, 5][i]);
-    assert.equal(s.level, Math.min(i + 1, 5));
+    assert.equal(s.shots.filter((b) => !b.kind).length, [0, 2, 3, 5, 5, 5, 7, 7, 7][i]);
+    assert.equal(s.level, Math.min(i + 1, 8));
   }
 }
 for (const kind of ["laser", "mine"]) {
@@ -290,7 +298,7 @@ for (let model = 0; model < 5; model++) {
   p.fire[0].x -= 2;
   F.step(p, p);
   assert.equal(p.life, 1);
-  assert.equal(p.shield, 140);
+  assert.equal(p.shield, 180);
 }
 
 {
@@ -315,8 +323,8 @@ for (let model = 0; model < 5; model++) {
   assert.ok(p.x < 200 && p.shots.length);
 }
 
-// Full-health pilots must still receive upgrades even with only one HP.
-for (const [model, life, reward] of [[1, 1, "power"], [0, 2, "power"], [0, 1, "heart"]]) {
+// Full-health pilots must still receive upgrades at any maximum HP.
+for (const [model, life, reward] of [[1, 2, "power"], [2, 3, "power"], [0, 2, "power"], [0, 1, "heart"]]) {
   const p = F.start(model);
   p.life = life;
   p.kills = p.nextDrop - 1;
@@ -371,9 +379,12 @@ for (const [model, craft] of F.craft.entries()) {
     p.nextWave = Infinity;
     p.life = 1;
     p.shield = 0;
-    p.fire = [{ x: p.x, y: p.y, dx: 0, dy: 0 }];
+    p.fire = [p.x, 380].map((x) => ({ x, y: p.y, dx: 0, dy: 0 }));
+    p.hazards = [{ kind: "laser", x: 390, y: 0, age: 0, warm: 900, life: 18 }];
     F.step(p, p);
+    assert.deepEqual([p.fire.length, p.hazards.length], [1, 1]);
     if (plane === 2) break;
+    assert.equal(p.hurt, 260);
     assert.equal(p.outcome, "");
     assert.equal(p.life, craft.life);
     const bombs = p.bombs;
@@ -384,7 +395,7 @@ for (const [model, craft] of F.craft.entries()) {
       F.step(p, target);
       if (p.respawn) assert.equal(p.shots.length, 0);
     }
-    assert.deepEqual([p.x, p.y, p.life, p.shield], [200, 565, craft.life, 140]);
+    assert.deepEqual([p.x, p.y, p.life, p.shield], [200, 565, craft.life, 180]);
   }
   assert.equal(p.outcome, "lost");
 }
@@ -393,13 +404,14 @@ for (const [model, craft] of F.craft.entries()) {
 {
   const p = F.start();
   p.respawn = 60;
+  p.hurt = p.shield = 240;
   p.y = 770;
   p.foes.push({ boss: true, hp: 1, max: 100, x: 200, y: 146, age: 200, next: 999, r: 48 });
   p.shots.push({ x: 200, y: 160, dx: 0 });
   F.step(p, p);
   assert.ok(p.transfer);
   for (let i = 0; i < 120; i++) F.step(p, p);
-  assert.deepEqual([p.stage, p.respawn, p.x, p.y], [2, 0, 200, 565]);
+  assert.deepEqual([p.stage, p.respawn, p.hurt, p.x, p.y], [2, 0, 0, 200, 565]);
 }
 
 // Drags outrun keyboard movement so the aircraft stays under the finger.
@@ -409,3 +421,166 @@ for (const [model, craft] of F.craft.entries())
     F.step(p, { x: 380, y: p.y, drag });
     assert.ok(Math.abs(p.x - 200 - reach) < 1e-9);
   }
+
+// Damage removes only the bullet that hit and grants three seconds of safety.
+{
+  const p = F.start();
+  p.nextWave = Infinity;
+  p.shield = 0;
+  p.fire = [0, 0, 150].map((x) => ({ x: p.x - x, y: p.y, dx: 0, dy: 0 }));
+  p.hazards.push({ kind: "laser", x: 40, y: 0, age: 0, warm: 500, life: 18 });
+  F.step(p, p);
+  assert.deepEqual([p.life, p.fire.length, p.hazards.length, p.hurt], [1, 2, 1, 180]);
+  for (let i = 0; i < 179; i++) F.step(p, p);
+  assert.deepEqual([p.life, p.spares], [1, 2]);
+  F.step(p, p);
+  assert.deepEqual([p.life, p.spares], [2, 1]);
+}
+
+// One captain per sector: it attacks, retreats before the boss, and pays out.
+for (let stage = 1; stage <= 5; stage++) {
+  const p = F.start();
+  p.stage = stage;
+  p.nextWave = Infinity;
+  const captains = new Set();
+  let attacks = 0;
+  for (let i = 0; i < F.bossAt(stage) - 1; i++) {
+    p.shield = 100;
+    p.shots = [];
+    F.step(p, p);
+    for (const e of p.foes) captains.add(e);
+    attacks = Math.max(attacks, p.fire.length);
+  }
+  assert.equal(captains.size, 1);
+  assert.ok(attacks >= 5);
+  assert.equal(p.foes.length, 0);
+  const [captain] = captains;
+  Object.assign(captain, { hp: 1, age: 200, y: 135 });
+  p.foes = [captain];
+  p.loot = [];
+  p.t = 1;
+  p.dropCooldown = 500;
+  p.shots = [{ x: 200 + Math.sin(201 * 0.021) * 85, y: 145, dx: 0 }];
+  F.step(p, p);
+  assert.equal(p.foes.length, 0);
+  assert.equal(p.loot.length, 1);
+}
+
+// Captains also attack a pilot hiding at the top of the screen.
+for (let stage = 1; stage <= 5; stage++) {
+  const p = F.start();
+  p.stage = stage;
+  p.t = F.captainAt(stage) - 1;
+  p.nextWave = Infinity;
+  p.x = 30;
+  p.y = 80;
+  let threats = 0;
+  for (let i = 0; i < 300; i++) {
+    F.step(p, { x: 30, y: 80 });
+    threats = Math.max(threats, p.fire.length);
+  }
+  assert.ok(threats > 0);
+}
+
+// Grazing pays once per bullet, charges a bomb and respects capacity.
+{
+  const p = F.start();
+  p.nextWave = Infinity;
+  p.shield = 0;
+  p.bombs = 2;
+  const pass = (x = p.x + 17, dy = 9) => {
+    p.fire = [{ x, y: p.y - 40, dx: 0, dy }];
+    for (let i = 0; i < 12; i++) F.step(p, p);
+  };
+  pass();
+  pass(p.x + 60);
+  assert.deepEqual([p.life, p.stats.graze, p.charge, p.score], [2, 1, 1, 200]);
+  p.charge = F.grazeGoal - 1;
+  pass();
+  assert.deepEqual([p.bombs, p.charge], [3, 0]);
+  p.charge = F.grazeGoal - 1;
+  pass();
+  assert.deepEqual([p.bombs, p.charge], [3, F.grazeGoal]);
+  p.shield = 50;
+  pass();
+  assert.equal(p.stats.graze, 3, "no grazing while invulnerable");
+  p.shield = 0;
+  p.stats.graze = 150;
+  const capped = p.score;
+  pass();
+  assert.deepEqual([p.stats.graze, p.score], [151, capped]);
+  pass(p.x);
+  assert.deepEqual([p.life, p.stats.graze], [1, 151], "hits are not grazes");
+}
+
+// A cleared sector is graded, then waits for one valid upgrade.
+{
+  const raw = evaluate();
+  const clear = (stats) => {
+    const p = raw.start();
+    Object.assign(p.stats, stats);
+    p.foes.push({ boss: true, hp: 1, max: 100, x: 200, y: 146, age: 200, next: 999, r: 48 });
+    p.shots.push({ x: 200, y: 160, dx: 0 });
+    raw.step(p, p);
+    return p;
+  };
+  assert.equal(clear({ spawned: 100, kills: 95, captain: true }).report.grade, "S");
+  assert.equal(clear({ spawned: 100, kills: 80, hits: 1, captain: true }).report.grade, "A");
+  assert.equal(clear({ spawned: 100, kills: 50, hits: 5 }).report.grade, "C");
+  for (const perk of ["rapid", "barrier", "bomb"]) {
+    const p = clear({ spawned: 10, kills: 10, captain: true });
+    for (let i = 0; i < 300; i++) raw.step(p, p);
+    assert.deepEqual([p.stage, p.transfer.age], [1, 95]);
+    raw.choose(p, "nonsense");
+    assert.ok(p.offer);
+    raw.choose(p, perk);
+    raw.choose(p, perk);
+    assert.equal(p.perks[perk], 1);
+    while (p.transfer) raw.step(p, p);
+    assert.deepEqual([p.stage, p.stats.kills, p.barrier], [2, 0, perk === "barrier" ? 1 : 0]);
+    assert.equal(p.bombs, perk === "bomb" ? 4 : 3);
+  }
+}
+
+// A barrier absorbs one hit without costing health or gun level.
+{
+  const p = F.start();
+  p.nextWave = Infinity;
+  p.barrier = 1;
+  p.level = 6;
+  p.shield = 0;
+  p.fire = [{ x: p.x, y: p.y, dx: 0, dy: 0 }];
+  F.step(p, p);
+  assert.deepEqual([p.life, p.level, p.barrier, p.hurt, p.stats.hits], [2, 6, 0, 180, 0]);
+}
+
+// Rapid fire shortens the interval; difficulty scales spares, health and speed.
+{
+  const volleys = (rapid) => {
+    const p = F.start();
+    p.nextWave = Infinity;
+    p.perks.rapid = rapid;
+    let count = 0;
+    p.sound = (cue) => (count += cue === "fire");
+    for (let i = 0; i < 600; i++) F.step(p, p);
+    return count;
+  };
+  assert.deepEqual([volleys(0), volleys(1), volleys(4)], [100, 110, 140]);
+  const modes = [0, 1, 2].map((difficulty) => {
+    const p = F.start(0, difficulty);
+    p.stage = 5;
+    p.t = F.captainAt(5) - 1;
+    p.nextWave = Infinity;
+    let fastest = 0;
+    for (let i = 0; i < 400 && !fastest; i++) {
+      p.shield = 9;
+      p.shots = [];
+      F.step(p, { x: 200, y: 565 });
+      for (const b of p.fire) fastest = Math.hypot(b.dx, b.dy);
+    }
+    return [p.spares, p.foes[0].max, fastest];
+  });
+  assert.deepEqual(modes.map((m) => m[0]), [3, 2, 2]);
+  assert.ok(modes[0][1] < modes[1][1] && modes[1][1] < modes[2][1]);
+  assert.ok(modes[0][2] < modes[1][2] && modes[1][2] < modes[2][2]);
+}

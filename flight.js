@@ -17,7 +17,7 @@ const Flight = (() => {
       name: "Viper",
       gear: ["Homing", "유도 미사일"],
       speed: 9,
-      life: 1,
+      life: 2,
       radius: 2,
       rate: 5,
       damage: 1.35,
@@ -29,9 +29,9 @@ const Flight = (() => {
       gear: ["Rockets", "폭발 로켓"],
       speed: 5.4,
       life: 3,
-      radius: 6,
+      radius: 4,
       rate: 10,
-      damage: 1.8,
+      damage: 2.2,
       bombs: 3,
       color: "#ff8066",
     },
@@ -39,7 +39,7 @@ const Flight = (() => {
       name: "Phantom",
       gear: ["Laser", "관통 레이저"],
       speed: 8,
-      life: 1,
+      life: 2,
       radius: 1,
       rate: 8,
       damage: 1.6,
@@ -58,12 +58,33 @@ const Flight = (() => {
       color: "#54ffbd",
     },
   ];
-  // Spare aircraft after the first, and the length of a replacement's entry.
-  const spares = 2,
-    entry = 80;
+  // Multipliers over the normal game: enemy bullet speed, reload time,
+  // time between waves and enemy health.
+  const modes = [
+    { name: "Easy", ko: "쉬움", spares: 3, speed: 0.85, reload: 1.35, gap: 1.2, hp: 0.85 },
+    { name: "Normal", ko: "보통", spares: 2, speed: 1, reload: 1, gap: 1, hp: 1 },
+    { name: "Hard", ko: "어려움", spares: 2, speed: 1.12, reload: 0.8, gap: 0.9, hp: 1.2 },
+  ];
+  const maxLevel = 8;
+  // Later sectors toughen enemies to match upgraded guns.
+  const armor = (s, e) =>
+    (major(e) ? [1, 1.4, 1.8, 2.3, 2.7] : [1, 1.5, 1.8, 2.2, 2.6])[s.stage - 1];
+  const perks = ["rapid", "barrier", "bomb"];
+  // Near misses that charge one bomb.
+  const grazeGoal = 40;
+  // Near misses per sector that score.
+  const grazeCap = 150;
+  // Length of a replacement aircraft's entry.
+  const entry = 80;
   // Touch drags track the finger; keys move at the aircraft's own speed.
   const dragBoost = 4;
+  // Invulnerable, blinking ticks after damage. Enemy fire stays in play.
+  const recovery = 180;
   const bossAt = (stage) => (55 + 10 * stage) * 60;
+  // A captain guards the middle of each sector and retreats if it survives.
+  const captainAt = (stage) => Math.floor(bossAt(stage) * 0.45);
+  const captainStay = 1200;
+  const major = (e) => e.boss || e.role === "captain";
   const phase = (s) => Math.min(2, Math.floor((s.t * 3) / bossAt(s.stage)));
   const zones = [
     {
@@ -72,6 +93,7 @@ const Flight = (() => {
       types: [3, 3, 4],
       boss: 4,
       title: "TITAN",
+      captain: { type: 5, title: "RAZOR" },
     },
     {
       name: "Glacier Run",
@@ -79,6 +101,7 @@ const Flight = (() => {
       types: [5, 6, 3],
       boss: 6,
       title: "SPECTRE",
+      captain: { type: 8, title: "FROST" },
     },
     {
       name: "Cinder Rift",
@@ -86,6 +109,7 @@ const Flight = (() => {
       types: [7, 5, 8],
       boss: 8,
       title: "INFERNO",
+      captain: { type: 7, title: "EMBER" },
     },
     {
       name: "Storm Eye",
@@ -93,6 +117,7 @@ const Flight = (() => {
       types: [6, 7, 4],
       boss: 5,
       title: "TEMPEST",
+      captain: { type: 6, title: "GALE" },
     },
     {
       name: "Neon Citadel",
@@ -100,9 +125,12 @@ const Flight = (() => {
       types: [8, 6, 5],
       boss: 7,
       title: "ECLIPSE",
+      captain: { type: 4, title: "VECTOR" },
     },
   ];
-  function start(model = 0) {
+  const freshStats = () => ({ spawned: 0, kills: 0, hits: 0, graze: 0, captain: false });
+  const bombCap = (s) => craft[s.model].bombs + s.perks.bomb;
+  function start(model = 0, difficulty = 1) {
     return {
       x: 200,
       y: 565,
@@ -110,8 +138,17 @@ const Flight = (() => {
       bank: 0,
       upgrade: 0,
       life: craft[model].life,
-      spares,
+      difficulty,
+      spares: modes[difficulty].spares,
+      perks: { rapid: 0, barrier: 0, bomb: 0 },
+      offer: null,
+      barrier: 0,
+      charge: 0,
+      stats: freshStats(),
+      grades: [],
+      report: null,
       respawn: 0,
+      hurt: 0,
       shield: 105,
       level: 1,
       bombs: craft[model].bombs,
@@ -129,7 +166,6 @@ const Flight = (() => {
       chain: 0,
       combo: 0,
       wave: 0,
-      flash: 0,
       foes: [],
       shots: [],
       fire: [],
@@ -154,6 +190,18 @@ const Flight = (() => {
   function bossPhase(e) {
     return e.hp <= e.max * 0.35 ? 3 : e.hp <= e.max * 0.7 ? 2 : 1;
   }
+  const multiplier = (s) => (s.combo ? Math.max(1, s.chain) : 1);
+  // Kill rate gives up to 60 points, the captain 20 and clean flying 20.
+  function report(s) {
+    const { spawned, kills, hits, graze, captain } = s.stats;
+    const rate = spawned ? Math.min(1, kills / spawned) : 1;
+    const points = rate * 60 + (captain ? 20 : 0) + Math.max(0, 20 - 7 * hits);
+    const rank = points >= 90 ? 0 : points >= 70 ? 1 : points >= 55 ? 2 : 3;
+    const bonus = [30000, 15000, 5000, 0][rank];
+    s.report = { stage: s.stage, grade: "SABC"[rank], rate, hits, graze, captain, bonus };
+    s.grades.push(s.report.grade);
+    s.score += bonus;
+  }
   function hit(s, e, d) {
     const before = e.boss && bossPhase(e);
     if (e.hp <= 0 || s.transfer || s.outcome) return;
@@ -166,38 +214,47 @@ const Flight = (() => {
       e.round = 0;
     }
     if (e.hp > 0) return;
-    s.sound?.(e.boss ? "bomb" : "blast");
-    explode(s, e.x, e.y, e.boss ? 85 : 14);
+    const captain = e.role === "captain";
+    s.sound?.(major(e) ? "bomb" : "blast");
+    explode(s, e.x, e.y, e.boss ? 85 : captain ? 50 : 14);
     s.chain = s.combo ? Math.min(8, s.chain + 1) : 1;
     s.combo = 110;
-    s.score += (e.boss ? 2000 : e.heavy ? 250 : 100) * s.chain;
+    s.score += (e.boss ? 2000 : captain ? 1000 : e.heavy ? 250 : 100) * s.chain;
+    if (!e.boss) s.stats.kills++;
+    if (captain) s.stats.captain = true;
     if (e.boss) {
+      report(s);
       s.fire = [];
       s.hazards = [];
       s.special = null;
       s.wave = 35;
-      if (s.stage === zones.length) s.outcome = "win";
+      if (s.stage === zones.length) {
+        s.outcome = "win";
+        s.score += 200000 + 50000 * s.spares;
+      }
       else {
         s.transfer = { age: 0, x: s.x, y: s.y };
-        s.respawn = 0;
+        s.respawn = s.hurt = 0;
         s.foes = [];
         s.shots = [];
         s.loot = [];
         s.beams = [];
-        s.combo = s.flash = s.upgrade = s.shield = 0;
+        s.combo = s.upgrade = s.shield = s.grazed = 0;
       }
     } else if (
-      ++s.kills >= s.nextDrop &&
-      !s.dropCooldown &&
-      !s.loot.length &&
-      e.y > 45 &&
-      e.y < 560
+      ++s.kills &&
+      (captain ||
+        (s.kills >= s.nextDrop &&
+          !s.dropCooldown &&
+          !s.loot.length &&
+          e.y > 45 &&
+          e.y < 560))
     ) {
       const plane = craft[s.model];
       const needs = [];
-      if (s.level < 5) needs.push("power");
+      if (s.level < Math.min(maxLevel, 4 + s.stage)) needs.push("power");
       if (s.life < plane.life) needs.push("heart");
-      if (s.bombs < plane.bombs) needs.push("bomb");
+      if (s.bombs < bombCap(s)) needs.push("bomb");
       if (!needs.length) return;
       const type = s.life < plane.life ? "heart" : needs[s.drops % needs.length];
       s.drops++;
@@ -235,7 +292,7 @@ const Flight = (() => {
         for (const e of targets)
           if (!e.pulsed && Math.hypot(e.x - fx.x, e.y - fx.y) < (a + 1) * 19) {
             e.pulsed = true;
-            hit(s, e, e.boss ? 45 : 25);
+            hit(s, e, major(e) ? 45 : 25);
           }
         if (a === 71) for (const e of targets) delete e.pulsed;
         break;
@@ -253,12 +310,12 @@ const Flight = (() => {
         break;
       case 3: // Gravitational vortex
         for (const e of targets) {
-          if (!e.boss) {
+          if (!major(e)) {
             e.x += (200 - e.x) * 0.12;
             e.base += (200 - e.base) * 0.12;
             e.y += (285 - e.y) * 0.1;
           }
-          if (a % 8 === 0) hit(s, e, e.boss ? 5 : 3);
+          if (a % 8 === 0) hit(s, e, major(e) ? 5 : 3);
         }
         break;
       case 4: // Locked lightning strikes
@@ -266,7 +323,7 @@ const Flight = (() => {
           const e = targets.sort((l, r) => r.y - l.y)[0];
           if (e) {
             fx.marks.push({ x: e.x, y: e.y, at: a });
-            hit(s, e, e.boss ? 7 : 20);
+            hit(s, e, major(e) ? 7 : 20);
           }
         }
     }
@@ -275,12 +332,12 @@ const Flight = (() => {
     const zone = zones[s.stage - 1],
       tier = phase(s);
     if (s.t < bossAt(s.stage) - 410 && s.t >= s.nextWave) {
-      s.nextWave =
-        s.t +
+      const gap =
         (s.stage === 1 ? 96 : 88) -
         7 * Math.min(s.stage, 3) +
         3 * Math.max(0, s.stage - 3) -
         8 * tier;
+      s.nextWave = s.t + Math.round(gap * modes[s.difficulty].gap);
       const w = s.formation++,
         side = w % 2 ? 1 : -1;
       // Reinforcements alternate between siege, dive and flanking attacks.
@@ -342,6 +399,22 @@ const Flight = (() => {
         });
       }
     }
+    if (s.t === captainAt(s.stage)) {
+      const hp = 90 + 25 * s.stage;
+      s.foes.push({
+        role: "captain",
+        type: zone.captain.type,
+        x: 200,
+        y: -60,
+        age: 0,
+        gun: true,
+        hp,
+        max: hp,
+        r: 34,
+        round: 0,
+        next: 100,
+      });
+    }
     if (s.t === bossAt(s.stage)) {
       const hp =
         280 + Math.min(s.stage, 3) * 115 + Math.max(0, s.stage - 3) * 45;
@@ -383,7 +456,50 @@ const Flight = (() => {
       });
     }
   }
+  function attack(s, e) {
+    const { speed, reload } = modes[s.difficulty],
+      before = s.fire.length;
+    volley(s, e);
+    e.next = e.age + Math.round((e.next - e.age) * reload);
+    for (const b of s.fire.slice(before)) {
+      b.dx *= speed;
+      b.dy *= speed;
+    }
+  }
+  // Captains alternate two attacks and speed up below half health.
+  function captainVolley(s, e) {
+    const turn = e.round++ % 2,
+      aimed = Math.atan2(s.y - e.y, s.x - e.x);
+    const spread = (n, gap, speed, shape, from = aimed) => {
+      for (let i = 0; i < n; i++) {
+        const a = from + (i - (n - 1) / 2) * gap;
+        s.fire.push({
+          x: e.x,
+          y: e.y + 10,
+          shape,
+          dx: Math.cos(a) * speed,
+          dy: Math.sin(a) * speed,
+        });
+      }
+    };
+    const ring = (n) =>
+      spread(n, (Math.PI * 2) / n, 2.2, "diamond", e.age * 0.01);
+    if (s.stage === 1) spread(turn ? 3 : 5, 0.24, turn ? 3.6 : 2.5, turn ? "dart" : "orb");
+    else if (s.stage === 2) turn ? spread(3, 0.2, 4, "dart") : ring(12);
+    else if (s.stage === 3) {
+      if (turn) weapon(s, e, "mine");
+      spread(turn ? 3 : 6, 0.36, 2.2, "shell");
+    } else if (s.stage === 4) {
+      if (turn) weapon(s, e, "laser");
+      else spread(5, 0.17, 4.2, "dart");
+    } else if (turn) {
+      weapon(s, e, "seeker");
+      spread(4, 0.3, 2.6, "orb");
+    } else ring(14);
+    e.next = e.age + (e.hp <= e.max / 2 ? 34 : 50);
+  }
   function volley(s, e) {
+    if (e.role === "captain") return captainVolley(s, e);
     const rank = e.boss ? bossPhase(e) : 1;
     if (e.role === "sniper") {
       weapon(s, e, "laser");
@@ -500,7 +616,7 @@ const Flight = (() => {
   function mounts(s) {
     if (s.level < 4) return [];
     const wing = s.model === 0 || s.model === 4;
-    return (s.level === 5 ? [-1, 1] : [1]).map((side) => ({
+    return (s.level >= 5 ? [-1, 1] : [1]).map((side) => ({
       x: clamp(s.x + side * (wing ? 40 : 24), 9, 391),
       y: s.y + (wing ? 19 : -8),
       side,
@@ -509,7 +625,9 @@ const Flight = (() => {
   }
   function support(s) {
     s.beams = (s.beams || []).filter((b) => --b.life > 0);
-    if (s.respawn || s.level < 4 || s.t % [14, 35, 48, 36, 32][s.model] !== 1) return;
+    if (s.respawn || s.level < 4) return;
+    const pace = [14, 35, 48, 36, 32][s.model];
+    if (s.t % (s.level >= 7 ? Math.round(pace * 0.65) : pace) !== 1) return;
     const kind = ["escort", "guided", "rocket", "beam", "drone"][s.model];
     for (const m of mounts(s)) {
       if (s.transfer || s.outcome) return;
@@ -526,7 +644,14 @@ const Flight = (() => {
         });
     }
   }
+  function choose(s, perk) {
+    if (!s.offer?.includes(perk)) return;
+    s.perks[perk]++;
+    if (perk === "bomb") s.bombs++;
+    s.offer = null;
+  }
   function advanceStage(s) {
+    if (s.offer) return;
     const flight = s.transfer;
     const age = ++flight.age;
     updateSparks(s);
@@ -536,6 +661,7 @@ const Flight = (() => {
       s.x = flight.x + (200 - flight.x) * Math.min(1, age / 54);
       s.y = flight.y - (flight.y + 140) * progress ** 2;
       s.bank *= 0.88;
+      if (age === 95) s.offer = perks;
       return;
     }
     if (age === 96) {
@@ -543,7 +669,9 @@ const Flight = (() => {
       s.t = 0;
       s.nextWave = 1;
       s.formation = 0;
-      s.bombs = Math.min(craft[s.model].bombs, s.bombs + (s.stage >= 4 ? 3 : 2));
+      s.bombs = Math.min(bombCap(s), s.bombs + (s.stage >= 4 ? 3 : 2));
+      s.barrier = s.perks.barrier;
+      s.stats = freshStats();
       s.shield = 140;
     }
     s.y = 565 + 205 * ((120 - age) / 24) ** 2;
@@ -555,7 +683,8 @@ const Flight = (() => {
     s.t++;
     for (const k of [
       "shield",
-      "flash",
+      "hurt",
+      "grazed",
       "wave",
       "combo",
       "upgrade",
@@ -575,10 +704,18 @@ const Flight = (() => {
       s.y = clamp(s.y + dy * m, 80, 594);
       s.bank += (clamp(dx / 18, -1, 1) - s.bank) * 0.16;
     }
-    if (!s.respawn && s.t % craft[s.model].rate === 1) {
+    const volleys = (t) =>
+      Math.floor((t * (1 + 0.1 * s.perks.rapid)) / craft[s.model].rate);
+    if (!s.respawn && volleys(s.t - 1) !== volleys(s.t - 2)) {
       s.sound?.("fire");
       const shot = (offset, v, dy) =>
-        s.shots.push({ x: s.x + offset, y: s.y - dy, dx: v });
+        s.shots.push({
+          x: s.x + offset,
+          y: s.y - dy,
+          dx: v,
+          hot: s.level >= maxLevel,
+          damage: craft[s.model].damage * (s.level >= maxLevel ? 1.3 : 1),
+        });
       for (const side of [-1, 1]) {
         shot(
           side * (s.model === 2 ? 11 : 7),
@@ -587,10 +724,18 @@ const Flight = (() => {
         );
         if (s.level >= 3)
           shot(side * 19, side * [1.5, 1.2, 3.2, 0.5, 2.4][s.model], 8);
+        if (s.level >= 6)
+          shot(side * 28, side * [2.6, 2.2, 4.6, 1, 3.8][s.model], 2);
       }
       if (s.level >= 2) shot(0, 0, 28);
     }
+    const known = s.foes.length;
     spawn(s);
+    for (const e of s.foes.slice(known)) {
+      if (!e.boss) s.stats.spawned++;
+      e.hp = Math.max(1, Math.round(e.hp * modes[s.difficulty].hp * armor(s, e)));
+      if (e.max) e.max = e.hp;
+    }
     bombTick(s);
     if (s.transfer || s.outcome) return;
     for (const e of s.foes) {
@@ -607,6 +752,9 @@ const Flight = (() => {
       } else if (e.role === "fortress") {
         e.y += 1.6;
         e.x = e.base + 32 * Math.sin(e.age * 0.025);
+      } else if (e.role === "captain") {
+        e.y = e.age > captainStay ? e.y - 3 : Math.min(135, e.y + 2);
+        e.x = 200 + Math.sin(e.age * 0.021) * 85;
       } else if (e.role === "sniper") {
         e.y += e.age < 82 ? 2.1 : e.age < 200 ? 0.35 : 4;
         e.x += e.base > 200 ? -1 : 1;
@@ -656,8 +804,10 @@ const Flight = (() => {
         }
         e.bank = (e.x - old) * 0.09;
       }
-      if ((e.gun || e.boss) && e.age >= e.next && (e.boss || e.y < s.y - 35))
-        volley(s, e);
+      if ((e.gun || e.boss) &&
+        !(e.role === "captain" && e.age > captainStay) &&
+        e.age >= e.next && (major(e) || e.y < s.y - 35))
+        attack(s, e);
     }
     support(s);
     if (s.transfer || s.outcome) return;
@@ -695,15 +845,20 @@ const Flight = (() => {
     }
     s.shots = s.shots.filter((b) => b.y > -20 && b.x > 0 && b.x < 400);
     s.foes = s.foes.filter(
-      (e) => e.hp > 0 && e.y < 750 && (e.role !== "diver" || e.age < 160),
+      (e) =>
+        e.hp > 0 &&
+        e.y < 750 &&
+        (e.role !== "diver" || e.age < 160) &&
+        (e.role !== "captain" || e.age < captainStay || e.y > -60),
     );
     for (const h of s.hazards) h.age++;
     s.hazards = s.hazards.filter((h) => h.age < h.warm + h.life);
     for (const b of s.fire) {
       if (b.seeker && b.age++ < 68) {
         const a = Math.atan2(s.y - b.y, s.x - b.x);
-        b.dx += 0.045 * (3.5 * Math.cos(a) - b.dx);
-        b.dy += 0.045 * (3.5 * Math.sin(a) - b.dy);
+        const v = 3.5 * modes[s.difficulty].speed;
+        b.dx += 0.045 * (v * Math.cos(a) - b.dx);
+        b.dy += 0.045 * (v * Math.sin(a) - b.dy);
       }
       b.x += b.dx;
       b.y += b.dy;
@@ -712,6 +867,13 @@ const Flight = (() => {
       (b) => b.y > -15 && b.y < 715 && b.x > -15 && b.x < 415,
     );
     const radius = craft[s.model].radius;
+    const reach = (b) =>
+      radius + (b.shape === "shell" ? 7 : b.shape === "dart" ? 4 : 5);
+    const struck = s.shield ? -1 : s.fire.findIndex((b) => near(s, b, reach(b)));
+    if (!s.shield && struck < 0)
+      for (const b of s.fire)
+        if (near(s, b, reach(b) + 16)) b.close = true;
+        else if (b.close && !b.grazed) graze(s, b);
     if (
       !s.shield &&
       (s.hazards.some(
@@ -719,35 +881,16 @@ const Flight = (() => {
           h.age >= h.warm &&
           (h.kind === "laser" ? Math.abs(s.x - h.x) < 10 + radius : near(s, h, 47 + radius)),
       ) ||
-        s.fire.some((b) =>
-          near(s, b, radius + (b.shape === "shell" ? 7 : b.shape === "dart" ? 4 : 5)),
-        ) ||
+        struck >= 0 ||
         s.foes.some((e) => near(s, e, e.r + radius)))
     ) {
       s.sound?.("hurt");
-      s.life--;
-      s.hazards = [];
-      s.shield = 140;
-      s.level = Math.max(1, s.level - (s.life % 2 === 0 ? 1 : 0));
-      s.flash = 10;
-      s.combo = 0;
+      s.shield = s.hurt = recovery;
       explode(s, s.x, s.y, 20);
-      s.fire = [];
-      if (!s.life) {
-        s.sound?.("bomb");
-        explode(s, s.x, s.y, 45);
-        if (!s.spares) {
-          s.outcome = "lost";
-          return;
-        }
-        s.spares--;
-        s.life = craft[s.model].life;
-        s.respawn = entry;
-        s.shield = entry + 140;
-        s.x = 200;
-        s.y = 770;
-        s.bank = 0;
-      }
+      if (struck >= 0) s.fire.splice(struck, 1);
+      if (s.barrier) s.barrier--;
+      else damage(s);
+      if (s.outcome) return;
     }
     for (const l of s.loot) {
       l.y += 2.2;
@@ -761,9 +904,9 @@ const Flight = (() => {
         if (l.type === "heart")
           s.life = Math.min(craft[s.model].life, s.life + 1);
         else if (l.type === "bomb")
-          s.bombs = Math.min(craft[s.model].bombs, s.bombs + 1);
+          s.bombs = Math.min(bombCap(s), s.bombs + 1);
         else {
-          s.level = Math.min(5, s.level + 1);
+          s.level = Math.min(maxLevel, s.level + 1);
           s.upgrade = 35;
         }
         s.score += 350;
@@ -773,6 +916,41 @@ const Flight = (() => {
     s.loot = s.loot.filter((l) => l.y < 735);
     updateSparks(s);
   }
+  // Each bullet pays once, after it has passed. Points stop at the cap so that
+  // stalling a flagship cannot farm them. A full charge waits until there is room for a bomb.
+  function graze(s, b) {
+    b.grazed = true;
+    s.stats.graze++;
+    if (s.stats.graze <= grazeCap) s.score += 200 * multiplier(s);
+    s.grazed = 30;
+    s.sparks.push({ x: b.x, y: b.y, dx: 0, dy: -1, life: 14 });
+    s.charge = Math.min(grazeGoal, s.charge + 1);
+    if (s.charge === grazeGoal && s.bombs < bombCap(s)) {
+      s.charge = 0;
+      s.bombs++;
+      s.sound?.("bonus");
+    }
+  }
+  function damage(s) {
+    s.life--;
+    s.stats.hits++;
+    s.level = Math.max(1, s.level - (s.life % 2 === 0 ? 1 : 0));
+    s.combo = 0;
+    if (s.life) return;
+    s.sound?.("bomb");
+    explode(s, s.x, s.y, 45);
+    if (!s.spares) {
+      s.outcome = "lost";
+      return;
+    }
+    s.spares--;
+    s.life = craft[s.model].life;
+    s.respawn = entry;
+    s.shield = s.hurt = entry + recovery;
+    s.x = 200;
+    s.y = 770;
+    s.bank = 0;
+  }
   function updateSparks(s) {
     for (const p of s.sparks) {
       p.x += p.dx;
@@ -781,5 +959,5 @@ const Flight = (() => {
     }
     s.sparks = s.sparks.filter((p) => p.life > 0);
   }
-  return { craft, zones, start, step, burst, bossAt, phase, bossPhase, mounts };
+  return { craft, modes, zones, maxLevel, grazeGoal, choose, start, step, burst, bossAt, captainAt, phase, bossPhase, mounts };
 })();
