@@ -7,6 +7,8 @@ const F = loadFlight();
 for (const [model, hp] of [2, 1, 3, 1, 2].entries()) {
   const pilot = F.start(model);
   assert.equal(pilot.life, hp);
+  assert.equal(pilot.spares, 2);
+  pilot.spares = 0;
   for (let hit = 1; hit <= hp; hit++) {
     pilot.shield = 0;
     pilot.fire.push({ x: pilot.x, y: pilot.y, dx: 0, dy: 0 });
@@ -87,8 +89,12 @@ function steer(p, boss, altitude = 565) {
   return { x, y: altitude };
 }
 // Optional comparison using identical positions and reaction times for all pilots.
-if (process.argv.includes("--balance")) {
+// An aircraft index after --balance limits the run to that aircraft.
+const balance = process.argv.indexOf("--balance");
+if (balance > 0) {
+  const only = process.argv[balance + 1];
   for (const [model, craft] of F.craft.entries()) {
+    if (only !== undefined && model !== Number(only)) continue;
     const clears = [0, 0];
     for (const defensive of [false, true]) {
       for (const altitude of [565, 525, 590]) {
@@ -120,6 +126,7 @@ for (const benchmark of [false, true]) {
   for (let model = 0; model < sim.craft.length; model++) {
     if (benchmark) sim.craft[model].life = [5, 4, 7, 4, 6][model];
     const p = sim.start(model);
+    if (benchmark) p.spares = 0;
     let bosses = 0;
     const stages = new Set();
     for (let i = 0; i < 56000 && !p.outcome; i++) {
@@ -137,7 +144,7 @@ for (const benchmark of [false, true]) {
       assert.ok(p.fire.length < 500 && p.foes.length < 50);
     }
     if (!benchmark) {
-      assert.ok(p.stage >= [5, 2, 5, 3, 5][model]);
+      assert.ok(p.stage >= [5, 5, 5, 2, 5][model]);
       if (model !== 2 && model !== 4) {
         assert.ok(p.outcome);
         continue;
@@ -159,18 +166,21 @@ assert.ok(
 for (let stage = 1; stage <= 5; stage++) {
   const wave = F.start();
   wave.stage = stage;
-  const seen = new Set();
+  const seen = new Set(),
+    seekers = new Set();
   for (let i = 0; i < F.bossAt(stage) - 1; i++) {
     wave.shield = 100;
     F.step(wave, { x: 30, y: 540 });
     wave.foes.forEach((e) => seen.add(e));
+    wave.fire.forEach((b) => b.seeker && seekers.add(b));
   }
   const types = new Set([...seen].filter((e) => !e.role).map((e) => e.type));
   assert.deepEqual(
     new Set([...seen].map((e) => e.role).filter(Boolean)),
     new Set(["fortress", "sniper", "diver"]),
   );
-  assert.ok(seen.size > [0, 107, 140, 119, 300, 300][stage]);
+  assert.ok(seen.size > [0, 240, 420, 440, 470, 500][stage]);
+  assert.ok(seekers.size > [0, 1, 10, 10, 11, 20][stage]);
   assert.deepEqual(types, new Set(F.zones[stage - 1].types));
   assert.ok(wave.drops <= Math.ceil(F.bossAt(stage) / 540));
   F.step(wave, wave);
@@ -321,6 +331,7 @@ for (const [model, craft] of F.craft.entries()) {
   for (const [shape, radius] of [["shell", 7], ["orb", 5], ["dart", 4]]) {
     const p = F.start(model);
     p.shield = 0;
+    p.spares = 0;
     p.fire.push({ shape, x: p.x + craft.radius + radius, y: p.y, dx: 0, dy: 0 });
     F.step(p, p);
     assert.equal(p.life, craft.life);
@@ -339,3 +350,62 @@ for (const [model, craft] of F.craft.entries()) {
   F.step(p, p);
   assert.equal(p.kills, 1);
 }
+
+// Clearing a sector must not repair damage.
+for (let stage = 1; stage <= 4; stage++) {
+  const p = F.start(2);
+  p.stage = stage;
+  p.life = 1;
+  p.spares = 1;
+  p.transfer = { age: 0, x: p.x, y: p.y };
+  for (let i = 0; i < 120; i++) F.step(p, p);
+  assert.deepEqual([p.stage, p.life, p.spares], [stage + 1, 1, 1]);
+}
+
+// Each aircraft is shot down at zero HP and replaced twice.
+for (const [model, craft] of F.craft.entries()) {
+  const p = F.start(model);
+  const target = { x: 60, y: 200 };
+  for (let plane = 0; plane < 3; plane++) {
+    assert.equal(p.spares, 2 - plane);
+    p.nextWave = Infinity;
+    p.life = 1;
+    p.shield = 0;
+    p.fire = [{ x: p.x, y: p.y, dx: 0, dy: 0 }];
+    F.step(p, p);
+    if (plane === 2) break;
+    assert.equal(p.outcome, "");
+    assert.equal(p.life, craft.life);
+    const bombs = p.bombs;
+    F.burst(p);
+    assert.equal(p.bombs, bombs);
+    p.shots = [];
+    while (p.respawn) {
+      F.step(p, target);
+      if (p.respawn) assert.equal(p.shots.length, 0);
+    }
+    assert.deepEqual([p.x, p.y, p.life, p.shield], [200, 565, craft.life, 140]);
+  }
+  assert.equal(p.outcome, "lost");
+}
+
+// A boss destroyed during a replacement's entry still ends the sector.
+{
+  const p = F.start();
+  p.respawn = 60;
+  p.y = 770;
+  p.foes.push({ boss: true, hp: 1, max: 100, x: 200, y: 146, age: 200, next: 999, r: 48 });
+  p.shots.push({ x: 200, y: 160, dx: 0 });
+  F.step(p, p);
+  assert.ok(p.transfer);
+  for (let i = 0; i < 120; i++) F.step(p, p);
+  assert.deepEqual([p.stage, p.respawn, p.x, p.y], [2, 0, 200, 565]);
+}
+
+// Drags outrun keyboard movement so the aircraft stays under the finger.
+for (const [model, craft] of F.craft.entries())
+  for (const [drag, reach] of [[false, craft.speed], [true, craft.speed * 4]]) {
+    const p = F.start(model);
+    F.step(p, { x: 380, y: p.y, drag });
+    assert.ok(Math.abs(p.x - 200 - reach) < 1e-9);
+  }

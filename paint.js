@@ -554,7 +554,15 @@ const Paint = (() => {
         200, 345, 16, "#92ffff");
     }
     if (s.wave && !s.special) ring(s.x, s.y, (36 - s.wave) * 20, "#bafffe", 5);
-    pilot(s, t, false, ko);
+    if (!s.respawn || s.respawn < 30) pilot(s, t, false, ko);
+    if (s.respawn)
+      text(
+        (ko ? "격추! 남은 기체 " : "SHOT DOWN!  SPARES ") + s.spares,
+        200,
+        330,
+        20,
+        "#ff9b7d",
+      );
     for (const p of s.sparks)
       disc(
         p.x,
@@ -610,6 +618,7 @@ const Paint = (() => {
     text(String(s.score).padStart(7, "0"), 14, 28, 22, "#f2fcff", "left");
     for (let i = 0; i < Flight.craft[s.model].life; i++)
       box(15 + i * 15, 38, 12, 7, i < s.life ? "#ff7052" : "#315875");
+    for (let i = 0; i < s.spares; i++) craft(s.model, 80 + i * 21, 41, 22);
     text("LV " + s.level, 148, 43, 14, color);
     text("0" + s.stage + " / 0" + Flight.zones.length, 289, 26, 16);
     text(ko ? zone.ko : zone.name.toUpperCase(), 289, 45, 12, "#84eafa");

@@ -21,6 +21,7 @@ function resetInput() {
   drag = null;
   target.x = state.x;
   target.y = state.y;
+  target.drag = false;
 }
 function screen(next) {
   mode = next;
@@ -82,7 +83,7 @@ function select(delta) {
   )[model];
   const dps = (c.damage * 2 * 60 / c.rate).toFixed(1);
   $("role").textContent =
-    weapon + " " + dps + " DPS · " + label("SPD ", "속도 ") + c.speed + " · HP " + c.life;
+    weapon + " " + dps + " DPS · " + label("SPD ", "속도 ") + c.speed + " · HP " + c.life + " ×" + (1 + state.spares);
   $("ability").textContent =
     "⚡ " +
     label(
@@ -112,8 +113,15 @@ function pause() {
 }
 $("play").onclick = play;
 $("pause").onclick = pause;
-$("burst").onclick = () => {
+function burst() {
   if (!portal && mode === "play") Flight.burst(state);
+}
+// Browsers may not send click for a second finger while the first one drags.
+$("burst").onpointerdown = (e) => {
+  if (e.button === 0) burst();
+};
+$("burst").onclick = (e) => {
+  if (e.detail === 0) burst(); // Assistive technology, no pointer involved
 };
 canvas.onpointerdown = (e) => {
   if (drag || portal || mode !== "play") return;
@@ -131,6 +139,7 @@ canvas.onpointermove = (e) => {
     80,
     Math.min(594, target.y + (e.clientY - drag.y) * scale),
   );
+  target.drag = true;
   drag.x = e.clientX;
   drag.y = e.clientY;
 };
@@ -191,10 +200,11 @@ function tick() {
   if (x || y) {
     target.x = state.x + x * Flight.craft[model].speed;
     target.y = state.y + y * Flight.craft[model].speed;
+    target.drag = false;
   }
-  const transferring = !!state.transfer;
+  const entering = !!(state.transfer || state.respawn);
   Flight.step(state, target);
-  if (transferring && !state.transfer) {
+  if (entering && !state.transfer && !state.respawn) {
     target.x = state.x;
     target.y = state.y;
   }
@@ -215,7 +225,7 @@ function frame(now) {
       }
       const status = "⚡\n× " + state.bombs;
       if ($("burst").textContent !== status) $("burst").textContent = status;
-      $("burst").disabled = !!state.transfer || !state.bombs || !!state.wave;
+      $("burst").disabled = !!state.transfer || !!state.respawn || !state.bombs || !!state.wave;
     } else if (mode === "title") clock += elapsed * 0.06;
     Paint.draw(state, clock, mode === "title", ko);
   }

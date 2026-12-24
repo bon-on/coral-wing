@@ -58,6 +58,11 @@ const Flight = (() => {
       color: "#54ffbd",
     },
   ];
+  // Spare aircraft after the first, and the length of a replacement's entry.
+  const spares = 2,
+    entry = 80;
+  // Touch drags track the finger; keys move at the aircraft's own speed.
+  const dragBoost = 4;
   const bossAt = (stage) => (55 + 10 * stage) * 60;
   const phase = (s) => Math.min(2, Math.floor((s.t * 3) / bossAt(s.stage)));
   const zones = [
@@ -105,6 +110,8 @@ const Flight = (() => {
       bank: 0,
       upgrade: 0,
       life: craft[model].life,
+      spares,
+      respawn: 0,
       shield: 105,
       level: 1,
       bombs: craft[model].bombs,
@@ -149,7 +156,7 @@ const Flight = (() => {
   }
   function hit(s, e, d) {
     const before = e.boss && bossPhase(e);
-    if (e.hp <= 0) return;
+    if (e.hp <= 0 || s.transfer || s.outcome) return;
     e.hp = Math.round((e.hp - d) * 100) / 100;
     e.blink = 3;
     if (e.boss && e.hp > 0 && before !== bossPhase(e)) {
@@ -172,6 +179,7 @@ const Flight = (() => {
       if (s.stage === zones.length) s.outcome = "win";
       else {
         s.transfer = { age: 0, x: s.x, y: s.y };
+        s.respawn = 0;
         s.foes = [];
         s.shots = [];
         s.loot = [];
@@ -199,7 +207,7 @@ const Flight = (() => {
     }
   }
   function burst(s) {
-    if (s.transfer || !s.bombs || s.wave || s.outcome) return;
+    if (s.transfer || s.respawn || !s.bombs || s.wave || s.outcome) return;
     s.sound?.("bomb");
     s.bombs--;
     s.wave = 72;
@@ -269,10 +277,10 @@ const Flight = (() => {
     if (s.t < bossAt(s.stage) - 410 && s.t >= s.nextWave) {
       s.nextWave =
         s.t +
-        128 -
-        12 * Math.min(s.stage, 3) +
+        (s.stage === 1 ? 96 : 88) -
+        7 * Math.min(s.stage, 3) +
         3 * Math.max(0, s.stage - 3) -
-        15 * tier;
+        8 * tier;
       const w = s.formation++,
         side = w % 2 ? 1 : -1;
       // Reinforcements alternate between siege, dive and flanking attacks.
@@ -317,17 +325,20 @@ const Flight = (() => {
             (heavy ? 9 : type === 6 ? 4 : 2) +
             (s.stage >= 3 && tier === 2 ? 1 : 0),
           r: heavy ? 21 : 15,
-          next: 84 + Math.abs(i) * 18,
+          next: 62 + Math.abs(i) * 14,
           gun:
             i === 0 ||
-            (Math.abs(i) === 2 && w % 3 !== 0 && tier + s.stage >= 3) ||
-            (i === side && tier + s.stage >= 4),
+            (Math.abs(i) === 2 && (w % 3 !== 0 || tier + s.stage >= 3)) ||
+            (i === side && tier + s.stage >= 3) ||
+            (i === 3 * side && tier + s.stage >= 2),
           skill:
             i === 0 && w % 2 === 1
               ? ["mine", "laser", "seeker"][
                   (Math.floor(w / 2) + s.stage) % Math.min(3, s.stage + tier)
                 ]
-              : null,
+              : i === 3 * side && w % 2 === 0 && w > 0
+                ? "seeker"
+                : null,
         });
       }
     }
@@ -483,8 +494,8 @@ const Flight = (() => {
       (e.boss
         ? Math.max(24, 54 - 5 * s.stage - 9 * (rank - 1))
         : e.role === "fortress"
-          ? 82
-          : 110);
+          ? 70
+          : 80);
   }
   function mounts(s) {
     if (s.level < 4) return [];
@@ -498,7 +509,7 @@ const Flight = (() => {
   }
   function support(s) {
     s.beams = (s.beams || []).filter((b) => --b.life > 0);
-    if (s.level < 4 || s.t % [14, 35, 48, 36, 32][s.model] !== 1) return;
+    if (s.respawn || s.level < 4 || s.t % [14, 35, 48, 36, 32][s.model] !== 1) return;
     const kind = ["escort", "guided", "rocket", "beam", "drone"][s.model];
     for (const m of mounts(s)) {
       if (s.transfer || s.outcome) return;
@@ -532,7 +543,6 @@ const Flight = (() => {
       s.t = 0;
       s.nextWave = 1;
       s.formation = 0;
-      s.life = Math.min(craft[s.model].life, s.life + (s.stage >= 4 ? 4 : 2));
       s.bombs = Math.min(craft[s.model].bombs, s.bombs + (s.stage >= 4 ? 3 : 2));
       s.shield = 140;
     }
@@ -552,13 +562,20 @@ const Flight = (() => {
       "dropCooldown",
     ])
       if (s[k]) s[k]--;
-    const dx = target.x - s.x,
-      dy = target.y - s.y,
-      m = Math.min(1, craft[s.model].speed / (Math.hypot(dx, dy) || 1));
-    s.x = clamp(s.x + dx * m, 18, 382);
-    s.y = clamp(s.y + dy * m, 80, 594);
-    s.bank += (clamp(dx / 18, -1, 1) - s.bank) * 0.16;
-    if (s.t % craft[s.model].rate === 1) {
+    if (s.respawn) {
+      // The replacement waits below the screen, then climbs into position.
+      s.respawn--;
+      s.y = 565 + 205 * Math.min(1, s.respawn / 30) ** 2;
+    } else {
+      const dx = target.x - s.x,
+        dy = target.y - s.y,
+        reach = craft[s.model].speed * (target.drag ? dragBoost : 1),
+        m = Math.min(1, reach / (Math.hypot(dx, dy) || 1));
+      s.x = clamp(s.x + dx * m, 18, 382);
+      s.y = clamp(s.y + dy * m, 80, 594);
+      s.bank += (clamp(dx / 18, -1, 1) - s.bank) * 0.16;
+    }
+    if (!s.respawn && s.t % craft[s.model].rate === 1) {
       s.sound?.("fire");
       const shot = (offset, v, dy) =>
         s.shots.push({ x: s.x + offset, y: s.y - dy, dx: v });
@@ -717,12 +734,24 @@ const Flight = (() => {
       explode(s, s.x, s.y, 20);
       s.fire = [];
       if (!s.life) {
-        s.outcome = "lost";
-        return;
+        s.sound?.("bomb");
+        explode(s, s.x, s.y, 45);
+        if (!s.spares) {
+          s.outcome = "lost";
+          return;
+        }
+        s.spares--;
+        s.life = craft[s.model].life;
+        s.respawn = entry;
+        s.shield = entry + 140;
+        s.x = 200;
+        s.y = 770;
+        s.bank = 0;
       }
     }
     for (const l of s.loot) {
       l.y += 2.2;
+      if (s.respawn) continue;
       if (near(s, l, 95)) {
         l.x += (s.x - l.x) * 0.085;
         l.y += (s.y - l.y) * 0.085;
