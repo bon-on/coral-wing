@@ -55,3 +55,9 @@ Gold P badges raise gun level to 5. Level 4 adds one support weapon,
 level 5 adds its counterpart on the other wing. Kestrel launches escorts,
 Viper fires homing missiles, Atlas fires rockets with splash damage,
 Phantom projects piercing lasers and Manta deploys drones with guided shots.
+
+## Credits and license
+
+The aircraft, backgrounds, music and sound effects were made with AI generation tools.
+
+MIT, see `LICENSE`.
