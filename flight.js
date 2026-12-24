@@ -7,9 +7,9 @@ const Flight = (() => {
       gear: ["Escort", "보조 전투기"],
       speed: 7.2,
       life: 2,
-      radius: 4,
+      radius: 9,
       rate: 6,
-      damage: 1.25,
+      damage: 1.35,
       bombs: 3,
       color: "#ffd45b",
     },
@@ -18,7 +18,7 @@ const Flight = (() => {
       gear: ["Homing", "유도 미사일"],
       speed: 9,
       life: 2,
-      radius: 2,
+      radius: 7,
       rate: 5,
       damage: 1.35,
       bombs: 3,
@@ -29,9 +29,9 @@ const Flight = (() => {
       gear: ["Rockets", "폭발 로켓"],
       speed: 5.4,
       life: 3,
-      radius: 4,
+      radius: 10,
       rate: 10,
-      damage: 2.2,
+      damage: 3,
       bombs: 3,
       color: "#ff8066",
     },
@@ -40,7 +40,7 @@ const Flight = (() => {
       gear: ["Laser", "관통 레이저"],
       speed: 8,
       life: 2,
-      radius: 1,
+      radius: 6,
       rate: 8,
       damage: 1.6,
       bombs: 3,
@@ -51,29 +51,25 @@ const Flight = (() => {
       gear: ["Drones", "유도 드론"],
       speed: 6.4,
       life: 2,
-      radius: 5,
+      radius: 10,
       rate: 7,
-      damage: 1.2,
+      damage: 1.7,
       bombs: 2,
       color: "#54ffbd",
     },
   ];
-  // Multipliers over the normal game: enemy bullet speed, reload time,
+  // Multipliers over the base values: enemy bullet speed, reload time,
   // time between waves and enemy health.
   const modes = [
     { name: "Easy", ko: "쉬움", spares: 3, speed: 0.85, reload: 1.35, gap: 1.2, hp: 0.85 },
-    { name: "Normal", ko: "보통", spares: 2, speed: 1, reload: 1, gap: 1, hp: 1 },
-    { name: "Hard", ko: "어려움", spares: 2, speed: 1.12, reload: 0.8, gap: 0.9, hp: 1.2 },
+    { name: "Normal", ko: "보통", spares: 2, speed: 1.08, reload: 0.88, gap: 0.92, hp: 1 },
+    { name: "Hard", ko: "어려움", spares: 2, speed: 1.2, reload: 0.75, gap: 0.86, hp: 1.15 },
   ];
   const maxLevel = 8;
   // Later sectors toughen enemies to match upgraded guns.
   const armor = (s, e) =>
-    (major(e) ? [1, 1.4, 1.8, 2.3, 2.7] : [1, 1.5, 1.8, 2.2, 2.6])[s.stage - 1];
+    (e.boss ? [2.6, 3.3, 4, 4.6, 5.2] : major(e) ? [1.1, 1.2, 1.25, 1.35, 1.5] : [1, 1.5, 1.8, 2.2, 2.6])[s.stage - 1];
   const perks = ["rapid", "barrier", "bomb"];
-  // Near misses that charge one bomb.
-  const grazeGoal = 40;
-  // Near misses per sector that score.
-  const grazeCap = 150;
   // Length of a replacement aircraft's entry.
   const entry = 80;
   // Touch drags track the finger; keys move at the aircraft's own speed.
@@ -83,7 +79,8 @@ const Flight = (() => {
   const bossAt = (stage) => (55 + 10 * stage) * 60;
   // A captain guards the middle of each sector and retreats if it survives.
   const captainAt = (stage) => Math.floor(bossAt(stage) * 0.45);
-  const captainStay = 1200;
+  const captainStay = 1800;
+  const barrageGap = 660;
   const major = (e) => e.boss || e.role === "captain";
   const phase = (s) => Math.min(2, Math.floor((s.t * 3) / bossAt(s.stage)));
   const zones = [
@@ -128,7 +125,7 @@ const Flight = (() => {
       captain: { type: 4, title: "VECTOR" },
     },
   ];
-  const freshStats = () => ({ spawned: 0, kills: 0, hits: 0, graze: 0, captain: false });
+  const freshStats = () => ({ spawned: 0, kills: 0, hits: 0, captain: false });
   const bombCap = (s) => craft[s.model].bombs + s.perks.bomb;
   function start(model = 0, difficulty = 1) {
     return {
@@ -143,7 +140,6 @@ const Flight = (() => {
       perks: { rapid: 0, barrier: 0, bomb: 0 },
       offer: null,
       barrier: 0,
-      charge: 0,
       stats: freshStats(),
       grades: [],
       report: null,
@@ -190,26 +186,28 @@ const Flight = (() => {
   function bossPhase(e) {
     return e.hp <= e.max * 0.35 ? 3 : e.hp <= e.max * 0.7 ? 2 : 1;
   }
-  const multiplier = (s) => (s.combo ? Math.max(1, s.chain) : 1);
   // Kill rate gives up to 60 points, the captain 20 and clean flying 20.
   function report(s) {
-    const { spawned, kills, hits, graze, captain } = s.stats;
+    const { spawned, kills, hits, captain } = s.stats;
     const rate = spawned ? Math.min(1, kills / spawned) : 1;
     const points = rate * 60 + (captain ? 20 : 0) + Math.max(0, 20 - 7 * hits);
     const rank = points >= 90 ? 0 : points >= 70 ? 1 : points >= 55 ? 2 : 3;
     const bonus = [30000, 15000, 5000, 0][rank];
-    s.report = { stage: s.stage, grade: "SABC"[rank], rate, hits, graze, captain, bonus };
+    s.report = { stage: s.stage, grade: "SABC"[rank], rate, hits, captain, bonus };
     s.grades.push(s.report.grade);
     s.score += bonus;
   }
   function hit(s, e, d) {
     const before = e.boss && bossPhase(e);
     if (e.hp <= 0 || s.transfer || s.outcome) return;
+    if (e.stun) d *= 1.25;
     e.hp = Math.round((e.hp - d) * 100) / 100;
     e.blink = 3;
     if (e.boss && e.hp > 0 && before !== bossPhase(e)) {
       explode(s, e.x, e.y, 22);
       e.transition = 40;
+      // A flagship stunned by a bomb skips the barrage of its new phase.
+      if (!e.stun) e.lull = 0;
       e.next = e.age + 40;
       e.round = 0;
     }
@@ -239,7 +237,7 @@ const Flight = (() => {
         s.shots = [];
         s.loot = [];
         s.beams = [];
-        s.combo = s.upgrade = s.shield = s.grazed = 0;
+        s.combo = s.upgrade = s.shield = 0;
       }
     } else if (
       ++s.kills &&
@@ -272,11 +270,24 @@ const Flight = (() => {
     s.hazards = [];
     s.shield = Math.max(s.shield, 95);
     s.special = { x: s.x, y: s.y, age: 0, marks: [] };
+    // A bomb breaks a flagship's barrage and leaves it open to extra damage.
+    for (const e of s.foes)
+      if (e.charge || e.stream) {
+        e.charge = e.stream = 0;
+        if (e.boss) {
+          e.stun = 150;
+          e.lull = barrageGap;
+        }
+        e.next = e.age + 40;
+      }
     bombTick(s);
   }
   function bombTick(s) {
     const fx = s.special;
     if (!fx) return;
+    // Large aircraft lose a share of their full health, so bombs stay useful.
+    const blast = (e, share, d) =>
+      hit(s, e, major(e) ? Math.max(d, e.max * share * (e.boss ? 1 : 2)) : d);
     const a = fx.age++;
     if (a >= 72) {
       s.special = null;
@@ -292,20 +303,20 @@ const Flight = (() => {
         for (const e of targets)
           if (!e.pulsed && Math.hypot(e.x - fx.x, e.y - fx.y) < (a + 1) * 19) {
             e.pulsed = true;
-            hit(s, e, major(e) ? 45 : 25);
+            blast(e, 0.07, 25);
           }
         if (a === 71) for (const e of targets) delete e.pulsed;
         break;
       case 1: // Player-steered ion lance
         if (a % 5 === 0)
           for (const e of targets)
-            if (Math.abs(e.x - s.x) < 48 + e.r) hit(s, e, 6);
+            if (Math.abs(e.x - s.x) < 48 + e.r) blast(e, 0.07 / 15, 6);
         break;
       case 2: // Walking carpet barrage
         if (a % 9 === 0) {
           const y = 625 - a * 8.5;
           fx.marks.push({ x: 0, y, at: a });
-          for (const e of targets) if (Math.abs(e.y - y) < 78) hit(s, e, 24);
+          for (const e of targets) if (Math.abs(e.y - y) < 78) blast(e, 0.032, 24);
         }
         break;
       case 3: // Gravitational vortex
@@ -315,7 +326,7 @@ const Flight = (() => {
             e.base += (200 - e.base) * 0.12;
             e.y += (285 - e.y) * 0.1;
           }
-          if (a % 8 === 0) hit(s, e, major(e) ? 5 : 3);
+          if (a % 8 === 0) blast(e, 0.07 / 9, 3);
         }
         break;
       case 4: // Locked lightning strikes
@@ -323,7 +334,7 @@ const Flight = (() => {
           const e = targets.sort((l, r) => r.y - l.y)[0];
           if (e) {
             fx.marks.push({ x: e.x, y: e.y, at: a });
-            hit(s, e, major(e) ? 7 : 20);
+            blast(e, 0.07 / 9, 20);
           }
         }
     }
@@ -400,7 +411,7 @@ const Flight = (() => {
       }
     }
     if (s.t === captainAt(s.stage)) {
-      const hp = 90 + 25 * s.stage;
+      const hp = 210 + 50 * s.stage;
       s.foes.push({
         role: "captain",
         type: zone.captain.type,
@@ -411,6 +422,7 @@ const Flight = (() => {
         hp,
         max: hp,
         r: 34,
+        orbit: 0,
         round: 0,
         next: 100,
       });
@@ -425,6 +437,8 @@ const Flight = (() => {
         boss: true,
         type: zone.boss,
         r: 48,
+        round: 0,
+        lull: barrageGap / 2,
         hp,
         max: hp,
         next: 125,
@@ -456,20 +470,40 @@ const Flight = (() => {
       });
     }
   }
-  function attack(s, e) {
+  function attack(s, e, pattern) {
     const { speed, reload } = modes[s.difficulty],
       before = s.fire.length;
-    volley(s, e);
-    e.next = e.age + Math.round((e.next - e.age) * reload);
+    pattern(s, e);
+    if (pattern === volley)
+      e.next = e.age + Math.round((e.next - e.age) * reload);
     for (const b of s.fire.slice(before)) {
       b.dx *= speed;
       b.dy *= speed;
     }
   }
-  // Captains alternate two attacks and speed up below half health.
+  // Rotating arms of fire, used by captains briefly and by flagship barrages.
+  function stream(s, e) {
+    e.stream--;
+    if (e.stream % (e.boss ? 5 : 6)) return;
+    const arms = e.boss ? 4 + Math.ceil(s.stage / 2) : 3;
+    const turn = e.age * 0.045 * (e.round % 2 ? 1 : -1);
+    const push = (a, v, shape) =>
+      s.fire.push({ x: e.x, y: e.y, shape, dx: Math.cos(a) * v, dy: Math.sin(a) * v });
+    for (let i = 0; i < arms; i++) push(turn + (i * Math.PI * 2) / arms, 2.4, "diamond");
+    if (e.boss && e.stream % 20 === 0)
+      for (const offset of [-0.22, 0, 0.22])
+        push(Math.atan2(s.y - e.y, s.x - e.x) + offset, 3.5, "orb");
+  }
+  // Each sector's captain cycles through four attacks, some combined.
+  const drills = [
+    ["fan", "darts", "stream", "curtain"],
+    ["rings", "darts", "stream", "mine fan"],
+    ["shells", "mine darts", "curtain", "stream"],
+    ["lasers darts", "rings", "stream", "curtain"],
+    ["seekers rings", "lasers fan", "stream", "curtain darts"],
+  ];
   function captainVolley(s, e) {
-    const turn = e.round++ % 2,
-      aimed = Math.atan2(s.y - e.y, s.x - e.x);
+    const aimed = Math.atan2(s.y - e.y, s.x - e.x);
     const spread = (n, gap, speed, shape, from = aimed) => {
       for (let i = 0; i < n; i++) {
         const a = from + (i - (n - 1) / 2) * gap;
@@ -482,21 +516,38 @@ const Flight = (() => {
         });
       }
     };
-    const ring = (n) =>
-      spread(n, (Math.PI * 2) / n, 2.2, "diamond", e.age * 0.01);
-    if (s.stage === 1) spread(turn ? 3 : 5, 0.24, turn ? 3.6 : 2.5, turn ? "dart" : "orb");
-    else if (s.stage === 2) turn ? spread(3, 0.2, 4, "dart") : ring(12);
-    else if (s.stage === 3) {
-      if (turn) weapon(s, e, "mine");
-      spread(turn ? 3 : 6, 0.36, 2.2, "shell");
-    } else if (s.stage === 4) {
-      if (turn) weapon(s, e, "laser");
-      else spread(5, 0.17, 4.2, "dart");
-    } else if (turn) {
-      weapon(s, e, "seeker");
-      spread(4, 0.3, 2.6, "orb");
-    } else ring(14);
-    e.next = e.age + (e.hp <= e.max / 2 ? 34 : 50);
+    const attacks = {
+      fan: () => spread(7, 0.2, 3, "orb"),
+      darts: () => spread(3, 0.13, 4.7, "dart"),
+      shells: () => spread(5, 0.32, 2.3, "shell"),
+      rings: () => {
+        spread(12, Math.PI / 6, 2, "diamond", e.age);
+        spread(12, Math.PI / 6, 2.9, "diamond", e.age + 0.26);
+      },
+      // A falling row with one opening, two columns wide.
+      curtain: () => {
+        const open = (e.round * 5) % 9;
+        for (let i = 0; i < 10; i++)
+          if (i !== open && i !== open + 1)
+            s.fire.push({ x: 20 + i * 40, y: e.y, shape: "orb", dx: 0, dy: 2.7 });
+      },
+      mine: () => weapon(s, e, "mine"),
+      lasers: () => {
+        for (const side of [-1, 1]) {
+          weapon(s, e, "laser");
+          s.hazards.at(-1).x += side * 48;
+        }
+      },
+      seekers: () => {
+        for (const side of [-1, 1]) {
+          weapon(s, e, "seeker");
+          s.fire.at(-1).x += side * 26;
+        }
+      },
+      stream: () => (e.stream = 72),
+    };
+    for (const name of drills[s.stage - 1][e.round++ % 4].split(" ")) attacks[name]();
+    e.next = e.age + (e.hp <= e.max / 2 ? 38 : 54) + (e.stream || 0);
   }
   function volley(s, e) {
     if (e.role === "captain") return captainVolley(s, e);
@@ -681,10 +732,11 @@ const Flight = (() => {
     if (s.outcome) return;
     if (s.transfer) return advanceStage(s);
     s.t++;
+    const fromX = s.x,
+      fromY = s.y;
     for (const k of [
       "shield",
       "hurt",
-      "grazed",
       "wave",
       "combo",
       "upgrade",
@@ -723,9 +775,9 @@ const Flight = (() => {
           15,
         );
         if (s.level >= 3)
-          shot(side * 19, side * [1.5, 1.2, 3.2, 0.5, 2.4][s.model], 8);
+          shot(side * 19, side * [1.5, 1.2, 2.2, 0.5, 1.6][s.model], 8);
         if (s.level >= 6)
-          shot(side * 28, side * [2.6, 2.2, 4.6, 1, 3.8][s.model], 2);
+          shot(side * 28, side * [2.6, 2.2, 3.4, 1, 2.8][s.model], 2);
       }
       if (s.level >= 2) shot(0, 0, 28);
     }
@@ -743,6 +795,17 @@ const Flight = (() => {
       if (e.blink) e.blink--;
       e.age++;
       if (e.boss) {
+        if (e.stun) {
+          if (--e.stun === 0) e.next = e.age + 30;
+          continue;
+        }
+        // Flagships charge, then sweep the screen, at each phase and on a timer.
+        if (e.charge) {
+          if (--e.charge === 0) e.stream = 240;
+        } else if (!e.stream && e.age > 115 && --e.lull < 0) {
+          e.charge = 70;
+          e.lull = barrageGap;
+        }
         e.y = Math.min(146, e.y + 1.8);
         const rank = bossPhase(e);
         if (e.transition) e.transition--;
@@ -753,8 +816,11 @@ const Flight = (() => {
         e.y += 1.6;
         e.x = e.base + 32 * Math.sin(e.age * 0.025);
       } else if (e.role === "captain") {
-        e.y = e.age > captainStay ? e.y - 3 : Math.min(135, e.y + 2);
-        e.x = 200 + Math.sin(e.age * 0.021) * 85;
+        e.y = e.age > captainStay ? e.y - 3
+          : e.age < 96 ? Math.min(135, e.y + 2)
+          : 135 + Math.sin(e.orbit * 1.7) * 32;
+        if (e.age >= 96) e.orbit += e.hp <= e.max / 2 ? 0.032 : 0.021;
+        e.x = 200 + Math.sin(e.orbit) * 100;
       } else if (e.role === "sniper") {
         e.y += e.age < 82 ? 2.1 : e.age < 200 ? 0.35 : 4;
         e.x += e.base > 200 ? -1 : 1;
@@ -804,10 +870,15 @@ const Flight = (() => {
         }
         e.bank = (e.x - old) * 0.09;
       }
-      if ((e.gun || e.boss) &&
+      if (e.stream) {
+        attack(s, e, stream);
+        if (!e.stream) e.next = e.age + 45;
+      } else if (
+        !e.charge &&
+        (e.gun || e.boss) &&
         !(e.role === "captain" && e.age > captainStay) &&
         e.age >= e.next && (major(e) || e.y < s.y - 35))
-        attack(s, e);
+        attack(s, e, volley);
     }
     support(s);
     if (s.transfer || s.outcome) return;
@@ -869,20 +940,29 @@ const Flight = (() => {
     const radius = craft[s.model].radius;
     const reach = (b) =>
       radius + (b.shape === "shell" ? 7 : b.shape === "dart" ? 4 : 5);
-    const struck = s.shield ? -1 : s.fire.findIndex((b) => near(s, b, reach(b)));
-    if (!s.shield && struck < 0)
-      for (const b of s.fire)
-        if (near(s, b, reach(b) + 16)) b.close = true;
-        else if (b.close && !b.grazed) graze(s, b);
+    // Compare whole paths: a fast drag must not jump over anything in one tick.
+    const crossed = (o, r, dx = 0, dy = 0) => {
+      const ax = fromX - o.x + dx,
+        ay = fromY - o.y + dy,
+        u = s.x - o.x - ax,
+        v = s.y - o.y - ay,
+        k = clamp(-(ax * u + ay * v) / (u * u + v * v || 1), 0, 1);
+      return (ax + k * u) ** 2 + (ay + k * v) ** 2 < r * r;
+    };
+    const struck = s.shield
+      ? -1
+      : s.fire.findIndex((b) => crossed(b, reach(b), b.dx, b.dy));
     if (
       !s.shield &&
-      (s.hazards.some(
-        (h) =>
-          h.age >= h.warm &&
-          (h.kind === "laser" ? Math.abs(s.x - h.x) < 10 + radius : near(s, h, 47 + radius)),
-      ) ||
-        struck >= 0 ||
-        s.foes.some((e) => near(s, e, e.r + radius)))
+      (struck >= 0 ||
+        s.hazards.some(
+          (h) =>
+            h.age >= h.warm &&
+            (h.kind === "laser"
+              ? crossed({ x: h.x, y: s.y }, 10 + radius, 0, s.y - fromY)
+              : crossed(h, 47 + radius)),
+        ) ||
+        s.foes.some((e) => crossed(e, e.r + radius)))
     ) {
       s.sound?.("hurt");
       s.shield = s.hurt = recovery;
@@ -916,21 +996,6 @@ const Flight = (() => {
     s.loot = s.loot.filter((l) => l.y < 735);
     updateSparks(s);
   }
-  // Each bullet pays once, after it has passed. Points stop at the cap so that
-  // stalling a flagship cannot farm them. A full charge waits until there is room for a bomb.
-  function graze(s, b) {
-    b.grazed = true;
-    s.stats.graze++;
-    if (s.stats.graze <= grazeCap) s.score += 200 * multiplier(s);
-    s.grazed = 30;
-    s.sparks.push({ x: b.x, y: b.y, dx: 0, dy: -1, life: 14 });
-    s.charge = Math.min(grazeGoal, s.charge + 1);
-    if (s.charge === grazeGoal && s.bombs < bombCap(s)) {
-      s.charge = 0;
-      s.bombs++;
-      s.sound?.("bonus");
-    }
-  }
   function damage(s) {
     s.life--;
     s.stats.hits++;
@@ -959,5 +1024,5 @@ const Flight = (() => {
     }
     s.sparks = s.sparks.filter((p) => p.life > 0);
   }
-  return { craft, modes, zones, maxLevel, grazeGoal, choose, start, step, burst, bossAt, captainAt, phase, bossPhase, mounts };
+  return { craft, modes, zones, maxLevel, choose, start, step, burst, bossAt, captainAt, phase, bossPhase, mounts };
 })();

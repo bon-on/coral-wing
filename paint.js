@@ -261,7 +261,6 @@ const Paint = (() => {
       ring(x, y, 36, "#ffd75acc", 2.4);
       if (s.barrier > 1) ring(x, y, 40, "#ffd75a88", 1.4);
     }
-    if (s.grazed) text("GRAZE " + s.stats.graze, Math.min(350, Math.max(50, x)), y + 48, 11, "#9ffcff");
     if (s.shield && !s.hurt) ring(x, y, 32 + Math.cos(t * 0.2) * 1.5, "#86faffcc", 1.7);
     if (s.upgrade) {
       ring(x, y, 65 - s.upgrade, color, 1);
@@ -279,8 +278,6 @@ const Paint = (() => {
         color,
       );
     }
-    disc(x, y, 3.4, "#002445");
-    disc(x, y, 2.2, "#a2ffff");
   }
   function line(x, y, u, v, width, color) {
     c.strokeStyle = color;
@@ -550,6 +547,11 @@ const Paint = (() => {
         for (const f of [0.35, 0.7]) box(46 + 306 * f, 67, 2, 9, "#081831");
         box(157, 76, 86, 19, "#021329de");
         text("PHASE " + rank, 200, 90, 13, tint);
+        if (e.charge) {
+          ring(e.x, e.y, 50 + e.charge, "#ff416c", 4);
+          glow(e.x, e.y, 100 - e.charge, "#ff416c");
+        }
+        if (e.stun) ring(e.x, e.y, 58 + Math.sin(t * 0.3) * 4, "#7afaff", 3);
         if (e.transition) ring(e.x, e.y, 48 + (40 - e.transition) * 2, tint, 3);
       }
       if (e.blink) glow(e.x, e.y, w * 0.35, "#fffcd9");
@@ -639,6 +641,16 @@ const Paint = (() => {
       disc(b.x, b.y, 5.8, "#6e102f");
       disc(b.x, b.y, 4.7, "#ff254f");
       disc(b.x, b.y, 2.7, "#fffcc2");
+    }
+    // Drawn over the bullets so the cue to bomb stays readable.
+    const boss = s.foes.find((e) => e.boss);
+    if (boss && (boss.charge || boss.stream || boss.stun)) {
+      box(70, 246, 260, 28, "#021329d9");
+      if (boss.stun)
+        text(ko ? "무력화! 피해 +25%" : "STUNNED! +25% DAMAGE", 200, 265, 15, "#7afaff");
+      else
+        text(ko ? "⚠ 집중 포화 · 폭탄으로 저지!" : "⚠ BARRAGE · BOMB TO BREAK!",
+          200, 265, 15, t % 20 < 12 ? "#fff6ac" : "#ff7a6b");
     }
     box(0, 0, 400, 60, "#021329ea");
     box(0, 59, 400, 1, "#64f3ff88");

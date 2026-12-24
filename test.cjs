@@ -44,126 +44,120 @@ assert.equal(b.bombs, 2);
 for (let i = 0; i < 100; i++) F.step(b, { x: -100, y: 999 });
 assert.equal(b.x, 18);
 assert.equal(b.y, 594);
-// Score short horizontal paths by clearance from predicted threats.
-function steer(p, boss, altitude = 565) {
-  const goal = p.loot[0]?.x ?? boss?.x ??
-    p.foes.find((e) => e.role === "captain")?.x ?? 200;
-  let best = -Infinity,
-    x = goal;
-  for (const dest of [
-    goal,
-    p.x,
-    p.x - 35,
-    p.x + 35,
-    p.x - 85,
-    p.x + 85,
-    30,
-    370,
-  ]) {
-    if (dest < 18 || dest > 382) continue;
-    let score = -Math.abs(dest - goal) * 0.05;
-    for (const t of [4, 9, 15, 22, 30]) {
-      if (p.shield > t) continue;
-      const move = F.craft[p.model].speed * t;
-      const px = p.x + Math.max(-move, Math.min(move, dest - p.x));
-      function avoid(dx, dy, r) {
-        const gap = Math.sqrt(dx * dx + dy * dy) - r;
-        if (gap < 25) score -= ((25 - gap) * (gap < 4 ? 10 : 1)) / t;
+// A competent touch player. It replans every few ticks, scoring short paths by
+// clearance from predicted threats, then moves at thumb speed with some error.
+const thumb = 14;
+function pilot(p, random) {
+  const boss = p.foes.find((e) => e.boss || e.role === "captain");
+  const core = F.craft[p.model].radius,
+    loot = p.loot[0];
+  let goalX = 200;
+  const goalY = loot ? Math.max(330, Math.min(585, loot.y)) : 540;
+  if (loot) goalX = loot.x;
+  else if (boss) goalX = boss.x;
+  else {
+    let nearest = Infinity;
+    for (const e of p.foes) {
+      const d = Math.abs(e.x - p.x) + (430 - e.y) * 0.3;
+      if (e.y > 0 && e.y < 430 && d < nearest) {
+        nearest = d;
+        goalX = e.x;
       }
-      for (const b of p.fire)
-        avoid(
-          px - b.x - b.dx * t,
-          altitude - b.y - b.dy * t,
-          b.shape === "shell" ? 16 : 12,
-        );
-      for (const h of p.hazards)
-        if (h.age + t >= h.warm - 4)
-          avoid(
-            px - h.x,
-            h.kind === "laser" ? 0 : altitude - h.y,
-            h.kind === "laser" ? 16 : 55,
-          );
-      for (const e of p.foes)
-        if (!e.boss) {
-          const dive = e.role === "diver";
-          avoid(
-            px - e.x + (dive ? Math.sin(e.bank) * t * (7 + p.stage) : 0),
-            altitude - e.y - t * (dive ? Math.cos(e.bank) * (7 + p.stage) : 2.6),
-            dive ? 52 : e.r + 7,
-          );
-        }
-    }
-    if (score > best) {
-      best = score;
-      x = dest;
     }
   }
-  return { x, y: altitude };
+  const bullets = p.fire.filter(
+    (b) => Math.abs(b.x - p.x) < 260 && Math.abs(b.y - p.y) < 330,
+  );
+  let best = -Infinity,
+    choice = p;
+  for (const x of [goalX, ...[0, -22, 22, -48, 48, -90, 90, -150, 150].map((d) => p.x + d)])
+    for (const y of [...[0, -32, 32, -75, 75].map((d) => p.y + d), goalY]) {
+      if (x < 18 || x > 382 || y < 300 || y > 594) continue;
+      let score = -Math.abs(x - goalX) * 0.06 - Math.abs(y - goalY) * 0.03;
+      const distance = Math.hypot(x - p.x, y - p.y) || 1;
+      for (const t of [2, 5, 9, 14, 20, 28]) {
+        if (p.shield > t + 4) continue;
+        const k = Math.min(1, (thumb * t) / distance),
+          px = p.x + (x - p.x) * k,
+          py = p.y + (y - p.y) * k;
+        const avoid = (dx, dy, r) => {
+          const gap = Math.hypot(dx, dy) - r;
+          if (gap < 16) score -= ((16 - gap) * (gap < 3 ? 12 : 1)) / Math.sqrt(t);
+        };
+        for (const b of bullets) avoid(px - b.x - b.dx * t, py - b.y - b.dy * t, core + 7);
+        for (const h of p.hazards)
+          if (h.age + t >= h.warm - 6 && h.age + t < h.warm + h.life + 2)
+            avoid(px - h.x, h.kind === "laser" ? 0 : py - h.y, (h.kind === "laser" ? 13 : 50) + core);
+        for (const e of p.foes) {
+          if (e.boss) continue;
+          const dive = e.role === "diver",
+            speed = 7 + p.stage;
+          if (dive && e.age <= 48) continue;
+          avoid(
+            px - e.x + (dive ? Math.sin(e.bank) * t * speed : 0),
+            py - e.y - t * (dive ? Math.cos(e.bank) * speed : e.role === "captain" ? 0 : 2.7),
+            dive ? 55 : e.r + core + 4,
+          );
+        }
+      }
+      if (score > best) {
+        best = score;
+        choice = { x, y };
+      }
+    }
+  return { x: choice.x + (random() - 0.5) * 8, y: choice.y + (random() - 0.5) * 8 };
 }
-// Optional comparison using identical positions and reaction times for all pilots.
-// An aircraft index after --balance limits the run to that aircraft.
+// Plays a whole game. With bombs, it saves them for flagship barrages.
+function play(model, difficulty, { seed = 3, delay = 6, bombs = true, watch } = {}) {
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const p = F.start(model, difficulty);
+  let goal = p;
+  for (let i = 0; i < 60000 && !p.outcome; i++) {
+    if (i % delay === 0) goal = pilot(p, random);
+    const boss = p.foes.find((e) => e.boss);
+    if (bombs && boss?.stream && !p.shield) F.burst(p);
+    const dx = goal.x - p.x,
+      dy = goal.y - p.y,
+      k = Math.min(1, thumb / (Math.hypot(dx, dy) || 1));
+    F.step(p, { x: p.x + dx * k, y: p.y + dy * k, drag: true });
+    watch?.(p, boss);
+  }
+  return p;
+}
+// Optional win counts. An aircraft index after --balance limits the run to it.
 const balance = process.argv.indexOf("--balance");
 if (balance > 0) {
   const only = process.argv[balance + 1];
   for (const [model, craft] of F.craft.entries()) {
     if (only !== undefined && model !== Number(only)) continue;
-    const clears = [0, 0];
-    for (const defensive of [false, true]) {
-      for (const altitude of [565, 525, 590]) {
-        for (const delay of [1, 3, 6, 9]) {
-          const p = F.start(model);
-          let target;
-          for (let i = 0; i < 56000 && !p.outcome; i++) {
-            if (i % delay === 0) {
-              const boss = p.foes.find(e => e.boss);
-              target = steer(p, boss, altitude);
-              const burst = defensive
-                ? p.fire.some(b => [1, 4, 7, 10, 13].some(t =>
-                    Math.hypot(b.x + b.dx * t - p.x, b.y + b.dy * t - p.y) < 16))
-                : boss && boss.age > 110 && (F.bossPhase(boss) > 1 || p.life <= 2);
-              if (!p.shield && burst) F.burst(p);
-            }
-            F.step(p, target);
-          }
-          if (p.outcome === "win") clears[Number(defensive)]++;
-        }
-      }
+    for (const [difficulty, { name }] of F.modes.entries()) {
+      const wins = [false, true].map((bombs) => {
+        let count = 0;
+        for (const seed of [3, 71, 905, 4242])
+          for (const delay of [4, 6, 8])
+            count += play(model, difficulty, { seed, delay, bombs }).outcome === "win";
+        return count;
+      });
+      console.log(craft.name, name, "wins of 12 without / with bombs", wins);
     }
-    console.log(craft.name, "boss bombs / defensive bombs (12 each)", clears);
   }
 }
-// Every aircraft must finish the game on Easy and get well into it on Normal.
-for (const difficulty of [1, 0]) {
-  for (let model = 0; model < F.craft.length; model++) {
-    const p = F.start(model, difficulty);
-    let bosses = 0;
-    const stages = new Set();
-    for (let i = 0; i < 56000 && !p.outcome; i++) {
-      const boss = p.foes.find((e) => e.boss);
-      if (boss) stages.add(p.stage + "-" + F.bossPhase(boss));
-      if (boss?.age === 1) bosses++;
-      if (
-        boss &&
-        !p.shield &&
-        boss.age > 110 &&
-        (F.bossPhase(boss) > 1 || p.life <= 2)
-      )
-        F.burst(p);
-      F.step(p, steer(p, boss));
-      assert.ok(p.fire.length < 500 && p.foes.length < 50);
-    }
-    assert.ok(p.outcome);
-    if (difficulty === 1) {
-      assert.ok(p.stage >= 3);
-      console.log("Normal", F.craft[model].name, p.outcome, "sector", p.stage, p.score);
-      continue;
-    }
+// Every aircraft must finish on Easy and get well into the game on Normal.
+for (const difficulty of [1, 0])
+  for (const [model, craft] of F.craft.entries()) {
+    const phases = new Set();
+    const p = play(model, difficulty, {
+      watch(p, boss) {
+        if (boss) phases.add(p.stage + "-" + F.bossPhase(boss));
+        assert.ok(p.fire.length < 500 && p.foes.length < 50);
+      },
+    });
+    console.log(F.modes[difficulty].name, craft.name, p.outcome, "sector", p.stage, p.score);
+    assert.ok(p.stage >= 3);
+    if (difficulty) continue;
     assert.equal(p.outcome, "win");
-    assert.equal(bosses, 5);
-    assert.equal(stages.size, 15);
-    console.log("Easy clear", F.craft[model].name, p.score);
+    assert.equal(phases.size, 15);
   }
-}
 const high = F.start();
 high.t = F.bossAt(1) - 1;
 for (let i = 0; i < 126; i++) F.step(high, { x: 20, y: 80 });
@@ -292,7 +286,7 @@ for (let model = 0; model < 5; model++) {
   for (let i = 1; i < angles.length; i++)
     assert.ok(angles[i] - angles[i - 1] > 0.37);
   p.shield = 0;
-  p.fire = [{ shape: "shell", x: p.x + 12, y: p.y, dx: 0, dy: 0 }];
+  p.fire = [{ shape: "shell", x: p.x + 17, y: p.y, dx: 0, dy: 0 }];
   F.step(p, p);
   assert.equal(p.life, 2);
   p.fire[0].x -= 2;
@@ -305,7 +299,7 @@ for (let model = 0; model < 5; model++) {
   const p = F.start(1);
   p.life = 1;
   p.t = F.bossAt(1) + 120;
-  p.foes.push({ boss: true, hp: 1, max: 100, x: p.x, y: 146, r: 48 });
+  p.foes.push({ boss: true, hp: 0.4, max: 100, x: p.x, y: 146, r: 48 });
   F.burst(p);
   assert.ok(p.transfer);
   const bombs = p.bombs;
@@ -455,12 +449,12 @@ for (let stage = 1; stage <= 5; stage++) {
   assert.ok(attacks >= 5);
   assert.equal(p.foes.length, 0);
   const [captain] = captains;
-  Object.assign(captain, { hp: 1, age: 200, y: 135 });
+  Object.assign(captain, { hp: 1, age: 50, y: 135, orbit: 0 });
   p.foes = [captain];
   p.loot = [];
   p.t = 1;
   p.dropCooldown = 500;
-  p.shots = [{ x: 200 + Math.sin(201 * 0.021) * 85, y: 145, dx: 0 }];
+  p.shots = [{ x: 200, y: 145, dx: 0 }];
   F.step(p, p);
   assert.equal(p.foes.length, 0);
   assert.equal(p.loot.length, 1);
@@ -480,37 +474,6 @@ for (let stage = 1; stage <= 5; stage++) {
     threats = Math.max(threats, p.fire.length);
   }
   assert.ok(threats > 0);
-}
-
-// Grazing pays once per bullet, charges a bomb and respects capacity.
-{
-  const p = F.start();
-  p.nextWave = Infinity;
-  p.shield = 0;
-  p.bombs = 2;
-  const pass = (x = p.x + 17, dy = 9) => {
-    p.fire = [{ x, y: p.y - 40, dx: 0, dy }];
-    for (let i = 0; i < 12; i++) F.step(p, p);
-  };
-  pass();
-  pass(p.x + 60);
-  assert.deepEqual([p.life, p.stats.graze, p.charge, p.score], [2, 1, 1, 200]);
-  p.charge = F.grazeGoal - 1;
-  pass();
-  assert.deepEqual([p.bombs, p.charge], [3, 0]);
-  p.charge = F.grazeGoal - 1;
-  pass();
-  assert.deepEqual([p.bombs, p.charge], [3, F.grazeGoal]);
-  p.shield = 50;
-  pass();
-  assert.equal(p.stats.graze, 3, "no grazing while invulnerable");
-  p.shield = 0;
-  p.stats.graze = 150;
-  const capped = p.score;
-  pass();
-  assert.deepEqual([p.stats.graze, p.score], [151, capped]);
-  pass(p.x);
-  assert.deepEqual([p.life, p.stats.graze], [1, 151], "hits are not grazes");
 }
 
 // A cleared sector is graded, then waits for one valid upgrade.
@@ -583,4 +546,94 @@ for (let stage = 1; stage <= 5; stage++) {
   assert.deepEqual(modes.map((m) => m[0]), [3, 2, 2]);
   assert.ok(modes[0][1] < modes[1][1] && modes[1][1] < modes[2][1]);
   assert.ok(modes[0][2] < modes[1][2] && modes[1][2] < modes[2][2]);
+}
+
+// A fast drag cannot jump over a threat: both ends of the step are clear of it.
+for (const threat of ["dart", "laser", "foe"]) {
+  const p = F.start(1);
+  p.nextWave = Infinity;
+  p.shield = 0;
+  p.x = 182;
+  if (threat === "dart") p.fire.push({ shape: "dart", x: 200, y: p.y, dx: 0, dy: 0 });
+  if (threat === "laser")
+    p.hazards.push({ kind: "laser", x: 200, y: 0, age: 60, warm: 45, life: 90 });
+  if (threat === "foe")
+    p.foes.push({ role: "sniper", type: 5, base: 200, x: 199, y: p.y - 4, age: 300, hp: 50, r: 5 });
+  F.step(p, { x: 218, y: p.y, drag: true });
+  assert.deepEqual([p.x, p.life], [218, 1], threat);
+}
+
+// Captains use every attack, including rows that span the screen.
+for (let stage = 1; stage <= 5; stage++) {
+  const p = F.start();
+  p.stage = stage;
+  p.t = F.captainAt(stage) - 1;
+  p.nextWave = Infinity;
+  let streamed = false,
+    row = 0;
+  const tick = () => {
+    p.shield = 9;
+    p.shots = [];
+    F.step(p, { x: 200, y: 565 });
+  };
+  for (let i = 0; i < 1200; i++) {
+    tick();
+    streamed ||= p.foes[0].stream > 0;
+    row = Math.max(row, p.fire.filter((b) => b.dx === 0 && b.shape === "orb").length);
+  }
+  assert.ok(streamed);
+  if (stage !== 2) assert.ok(row >= 8);
+  const [captain] = p.foes;
+  captain.stream = 50;
+  F.burst(p);
+  assert.equal(captain.stream, 0);
+}
+
+// A new flagship phase opens with a barrage, unless a bomb has just stunned it.
+for (const stun of [0, 100]) {
+  const p = F.start();
+  p.nextWave = Infinity;
+  const boss = {
+    boss: true, type: 4, hp: 71, max: 100, x: 200, y: 146, r: 48,
+    age: 300, next: 9999, round: 0, lull: 500, stun,
+  };
+  p.foes.push(boss);
+  p.shots.push({ x: 200, y: 160, dx: 0, damage: 2 });
+  F.step(p, p);
+  F.step(p, p);
+  assert.equal(F.bossPhase(boss), 2);
+  assert.equal(boss.charge > 0, !stun);
+}
+
+// Unbroken barrages play out; a bomb cuts one short and stuns the flagship.
+for (let stage = 1; stage <= 5; stage++) {
+  for (const bomb of [false, true]) {
+    const p = F.start();
+    p.stage = stage;
+    p.t = F.bossAt(stage) - 1;
+    const tick = () => {
+      p.shield = 9;
+      p.shots = [];
+      F.step(p, { x: 200, y: 565 });
+    };
+    tick();
+    const boss = p.foes.find((e) => e.boss);
+    for (let i = 0; i < 900 && !boss.stream; i++) tick();
+    assert.ok(boss.stream > 0);
+    for (let i = 0; i < 60; i++) tick();
+    assert.ok(p.fire.length > 40);
+    if (bomb) {
+      const hp = boss.hp;
+      F.burst(p);
+      assert.deepEqual([boss.stream, boss.stun, p.fire.length], [0, 150, 0]);
+      for (let i = 0; i < 149; i++) tick();
+      assert.equal(p.fire.length, 0);
+      assert.ok(boss.hp < hp - boss.max * 0.06 && boss.hp > hp - boss.max * 0.12);
+      for (let i = 0; i < 60; i++) tick();
+      assert.ok(p.fire.length > 0);
+    } else {
+      for (let i = 0; i < 180; i++) tick();
+      assert.equal(boss.stream, 0);
+    }
+  }
 }

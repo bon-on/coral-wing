@@ -90,6 +90,15 @@ button:focus-visible {
 #burst:disabled {
   opacity: 0.46;
 }
+#burst.alert:not(:disabled) {
+  animation: alert 0.4s infinite alternate;
+}
+@keyframes alert {
+  to {
+    background: #ff416c;
+    border-color: #fff6ac;
+  }
+}
 #brand {
   margin-top: 13%;
   transform: rotate(-6deg) skewX(-9deg);
@@ -323,16 +332,6 @@ section {
 #board li.current {
   background: #ffcc3f;
   color: #102e48;
-}
-#burst::before {
-  content: "";
-  position: absolute;
-  inset: -1.8cqw;
-  border-radius: 50%;
-  background: conic-gradient(#ffd648 var(--charge, 0%), #ffffff22 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 1.2cqw), #000 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.2cqw), #000 0);
-  pointer-events: none;
 }
 #sound:has(~ #menu:not([hidden])) {
   top: 1.6%;

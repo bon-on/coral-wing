@@ -31,14 +31,14 @@ The hangar displays level-one damage per second assuming both main shots hit,
 keyboard speed in world units per tick, and maximum HP × aircraft per run.
 Touch drags move four times faster to stay under the finger. Piercing and spread
 can damage multiple targets. Viper and Phantom have smaller collision cores.
-Run `node test.cjs --balance` to compare complete runs at three vertical
-positions and four input intervals, using bombs against bosses or incoming
-bullets. Add an aircraft index (0 to 4) to test only that one, so five
-processes can run side by side. Results describe automated play and depend on those tactics.
+Run `node test.cjs --balance` to count wins by a simulated touch player on
+each difficulty, with and without bombs. Add an aircraft index (0 to 4) to test only that one, so five
+processes can run side by side. Results describe automated play and depend on its tactics.
 
 Each sector has three waves of increasing difficulty. A captain with its own
 attack pattern guards the middle of every sector. Destroy it for supplies
-before it retreats after 20 seconds. Flagships enter
+before it retreats after 30 seconds. Captains cycle through four attacks and
+move faster below half health. Flagships enter
 after 65, 75, 85, 95 and 105 seconds respectively. Watch the warning lines for
 lasers and leave marked blast zones before bombs detonate.
 
@@ -49,7 +49,9 @@ The sprite sheets and three environment panels ship inside the ZIP.
 
 Armored fortresses fire large shells. Snipers mark laser lanes. Dodge
 divers once they commit to a straight dive and leave the blast circle.
-Flagships change patterns at 70% and 35% health. The final phase adds
+Flagships change patterns at 70% and 35% health, and regularly charge a dense
+barrage. A bomb used while they charge or fire breaks it, stuns them for 2.5
+seconds and raises damage by 25%. Bombs also remove a share of their health. The final phase adds
 vertical movement and alternating volleys.
 
 Storm Eye follows Cinder Rift. Tempest brackets the pilot with twin
@@ -71,13 +73,11 @@ main shots hit 30% harder. Enemies toughen in later sectors to match.
 | | Spare aircraft | Bullet speed | Reload time | Wave gap | Enemy health |
 | --- | --- | --- | --- | --- | --- |
 | Easy | 3 | 85% | 135% | 120% | 85% |
-| Normal | 2 | 100% | 100% | 100% | 100% |
-| Hard | 2 | 112% | 80% | 90% | 120% |
+| Normal | 2 | 108% | 88% | 92% | 100% |
+| Hard | 2 | 120% | 75% | 86% | 115% |
 
-Edit `modes` in `flight.js` to tune these. Graze bullets without being hit to
-score 200 points times the kill multiplier. Points
-stop after 150 grazes per sector. Forty grazes charge one bomb. Finishing the
-last sector pays 200,000 points plus 50,000 per spare aircraft.
+Edit `modes` in `flight.js` to tune these. Finishing the last sector pays
+200,000 points plus 50,000 per spare aircraft.
 
 Each sector ends with a grade from S to C for kills, hits taken and the
 captain, and with a choice of upgrade: faster fire, a barrier that blocks one

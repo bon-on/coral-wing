@@ -130,8 +130,7 @@ function screen(next) {
     $("detail").textContent =
       label("Kills ", "격추율 ") + Math.round(report.rate * 100) + "% · " +
       label("Hits ", "피격 ") + report.hits + " · " +
-      label("Captain ", "중간 보스 ") + (report.captain ? "✓" : "✗") + " · " +
-      label("Grazes ", "스치기 ") + report.graze + "\n" +
+      label("Captain ", "중간 보스 ") + (report.captain ? "✓" : "✗") + "\n" +
       label("Grade bonus +", "등급 보너스 +") + report.bonus.toLocaleString();
   else if (ended)
     $("detail").textContent =
@@ -144,8 +143,8 @@ function screen(next) {
         ? label("TAKE OFF  ▶", "출격하기  ▶")
         : label("FLY AGAIN  ↻", "다시 출격  ↻");
   $("guide").textContent = label(
-    "Drag or use arrows to fly · Auto-fire\n⚡ or Space clears bullets · Graze them for points",
-    "드래그 또는 방향키로 이동 · 자동 사격\n⚡ 또는 스페이스로 적탄 제거 · 스치면 점수",
+    "Drag or use arrows to fly · Auto-fire\n⚡ or Space clears bullets and breaks boss barrages",
+    "드래그 또는 방향키로 이동 · 자동 사격\n⚡ 또는 스페이스로 적탄 제거 · 보스 집중 포화 저지",
   );
   if (clear) offerPerks();
 }
@@ -365,9 +364,10 @@ function frame(now) {
       }
       const status = "⚡\n× " + state.bombs;
       if ($("burst").textContent !== status) $("burst").textContent = status;
-      const charge = Math.round((100 * state.charge) / Flight.grazeGoal) + "%";
-      if ($("burst").style.getPropertyValue("--charge") !== charge)
-        $("burst").style.setProperty("--charge", charge);
+      $("burst").classList.toggle(
+        "alert",
+        state.foes.some((e) => e.boss && (e.charge || e.stream)),
+      );
       $("burst").disabled = !!state.transfer || !!state.respawn || !state.bombs || !!state.wave;
     } else if (mode === "title") clock += elapsed * 0.06;
     Paint.draw(state, clock, mode === "title", ko);
